@@ -59,16 +59,8 @@ describe('seller API identity and ownership boundary', () => {
     const response = await fetch(baseUrl + '/api/v1/seller/products', {
       headers: { 'X-Demo-Seller-ID': fixture.sellerId },
     });
+    expect(response.status).toBe(200);
     const payload = await response.json();
-    expect(
-      response.status,
-      JSON.stringify({
-        payload,
-        sellerId: fixture.sellerId,
-        nodeEnv: process.env.NODE_ENV,
-        demoAuthEnabled: process.env.DEMO_AUTH_ENABLED,
-      }),
-    ).toBe(200);
     expect(payload.data).toHaveLength(1);
     expect(payload.data[0].name).toBe('Widget');
     expect(payload.data[0].sellerId).toBe(fixture.sellerId);
@@ -85,17 +77,8 @@ describe('seller API identity and ownership boundary', () => {
     const response = await fetch(baseUrl + '/api/v1/seller/products', {
       headers: { 'X-Demo-Seller-ID': pending.rows[0]!.id },
     });
-    const payload = await response.json();
-    expect(
-      response.status,
-      JSON.stringify({
-        payload,
-        pendingSellerId: pending.rows[0]!.id,
-        nodeEnv: process.env.NODE_ENV,
-        demoAuthEnabled: process.env.DEMO_AUTH_ENABLED,
-      }),
-    ).toBe(403);
-    expect(payload.error.code).toBe('SELLER_NOT_ACTIVE');
+    expect(response.status).toBe(403);
+    expect((await response.json()).error.code).toBe('SELLER_NOT_ACTIVE');
   });
 
   it('creates a seller product through the Express API', async () => {

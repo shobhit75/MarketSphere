@@ -2,6 +2,7 @@ import { Router, type Response } from 'express';
 import type { Kysely } from 'kysely';
 import type { Database } from '../../database/types.js';
 import { InvalidRequestError } from '../../inventory/reservations.js';
+import { requireCustomer } from '../middleware/demo-customer.js';
 import {
   createSandboxPaymentIntent,
   simulateSandboxPayment,
@@ -32,7 +33,7 @@ function notEnabled(res: Response): void {
 export function paymentRouter(db: Kysely<Database>): Router {
   const router = Router();
 
-  router.post('/orders/:orderId/payment-intents', async (req, res) => {
+  router.post('/orders/:orderId/payment-intents', requireCustomer, async (req, res) => {
     if (!sandboxEnabled()) {
       notEnabled(res);
       return;
@@ -51,7 +52,7 @@ export function paymentRouter(db: Kysely<Database>): Router {
     res.status(result.replayed ? 200 : 201).json({ data: result });
   });
 
-  router.post('/payments/:paymentId/sandbox-complete', async (req, res) => {
+  router.post('/payments/:paymentId/sandbox-complete', requireCustomer, async (req, res) => {
     if (!sandboxEnabled()) {
       notEnabled(res);
       return;

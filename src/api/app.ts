@@ -106,7 +106,7 @@ export function createApp(db: Kysely<Database>) {
   app.use('/api/v1/cart', requireCustomer, cartRouter(db));
   app.use('/api/v1/checkout', requireCustomer, checkoutRouter(db));
   app.use('/api/v1/orders', requireCustomer, ordersRouter(db));
-  app.use('/api/v1', requireCustomer, paymentRouter(db));
+  app.use('/api/v1', paymentRouter(db));
   app.use('/api/v1/seller', requireSeller(db), sellerRouter(db));
 
   app.use((_req, res) => {
