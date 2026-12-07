@@ -66,12 +66,13 @@ Seeded local development identities:
 - Customer demo: `X-Demo-Customer-ID: 1`
 - Seller demo: `X-Demo-Seller-ID: 1`
 
-With Clerk keys blank, the web UI lets you choose customer or seller mode and change the demo record ID. These headers are enabled only when `NODE_ENV` is not `production` and `DEMO_AUTH_ENABLED=true`; they are not authentication. To enable email OTP, choose one Clerk development application and set its publishable key, secret key, exact issuer and authorized frontend origins in the ignored local `.env` file. The `/login` page remains in setup-required mode until those keys are present. Do not expose the development Compose environment to the public internet.
+With Clerk keys blank, the web UI lets you choose customer or seller mode and change the demo record ID. These headers are enabled only when `NODE_ENV` is not `production` and `DEMO_AUTH_ENABLED=true`; they are not authentication. MarketSphere now has its own Clerk development application configured for email-code sign-in/sign-up (password authentication disabled). `.env.example` includes its public publishable key and exact issuer; copy it to `.env` and add the Clerk server secret from the MarketSphere app's API keys page before testing the full sign-in-to-API flow. The trusted frontend origin defaults to `http://localhost:3000`. Do not expose the development Compose environment to the public internet.
 
 ## API slices currently available
 
 Authentication:
-- POST /api/v1/auth/bootstrap (verifies a Clerk session and provisions a customer only after Clerk confirms the primary email is verified)\n- GET /api/v1/auth/me (validates a Clerk session or, for local development only, the demo identity header)
+- `POST /api/v1/auth/bootstrap` (verifies a Clerk session and provisions a customer only after Clerk confirms the primary email is verified)
+- `GET /api/v1/auth/me` (validates a Clerk session or, for local development only, the demo identity header)
 
 Customer:
 - `GET /api/v1/catalog/products`
@@ -119,7 +120,7 @@ The PostgreSQL test suite covers checkout, seller ownership/receipts, reservatio
 
 ## Explicit limitations
 
-- Customer/seller demo identity headers are development-only and are rejected in production. The app now includes Clerk email-code sign-in/sign-up, Clerk session-token verification, and verified-email customer provisioning. The intended Clerk application instance still needs to be selected and configured in the deployment environment; support, operations, finance and platform-admin business APIs are not implemented.
+- Customer/seller demo identity headers are development-only and are rejected in production. The app now includes Clerk email-code sign-in/sign-up, Clerk session-token verification, and verified-email customer provisioning. The MarketSphere development Clerk app is configured; its server secret must still be added to deployment secrets and a separate production instance/domain must be provisioned; support, operations, finance and platform-admin business APIs are not implemented.
 - The local HMAC-signed charge/refund simulator does not connect to a real provider and does not move money. Successful sandbox charges append commission accruals; successful sandbox refunds append reversals and mark received returns refunded. Real PSP integration, credentials, failed-refund retry/reconciliation and payment credential handling remain unimplemented.
 - Checkout creates a pending order and a 15-minute inventory reservation. The worker releases expired holds every 30 seconds. A successful sandbox payment commits the reservation. Shipping address capture remains unimplemented.
 - Seller stock receipt adds inventory and appends a stock ledger event; stock adjustment/decrease and warehouse assignment workflows are not implemented.
