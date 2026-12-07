@@ -69,7 +69,7 @@ function verifyAccessToken(token: string): JwtClaims | null {
   const [encodedHeader, encodedPayload, encodedSignature] = parts as [string, string, string];
   const header = decodeJsonSegment(encodedHeader);
   const payload = decodeJsonSegment(encodedPayload);
-  if (!header || !payload || header.alg !== 'RS256' || (header.typ !== undefined && header.typ !== 'JWT')) {
+  if (!header || !payload || header.alg !== 'RS256' || (header.typ !== undefined && header.typ !== 'JWT') || header.crit !== undefined || header.b64 === false) {
     return null;
   }
   if (!/^[A-Za-z0-9_-]+$/.test(encodedSignature)) return null;
