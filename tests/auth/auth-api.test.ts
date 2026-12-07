@@ -131,6 +131,12 @@ describe('production access-token authentication and RBAC', () => {
     });
     expect(badResponse.status).toBe(401);
 
+    const wrongIssuer = token('not-provisioned', { iss: 'https://untrusted.example/' });
+    const issuerResponse = await fetch(baseUrl + '/api/v1/auth/me', {
+      headers: { Authorization: 'Bearer ' + wrongIssuer },
+    });
+    expect(issuerResponse.status).toBe(401);
+
     const now = Math.floor(Date.now() / 1000);
     const expired = token('not-provisioned', { iat: now - 600, exp: now - 300 });
     const expiredResponse = await fetch(baseUrl + '/api/v1/auth/me', {
@@ -185,5 +191,10 @@ describe('production access-token authentication and RBAC', () => {
     });
     expect(staffResponse.status).toBe(403);
     expect((await staffResponse.json()).error.code).toBe('ROLE_FORBIDDEN');
+
+    const staffCustomerRoute = await fetch(baseUrl + '/api/v1/cart', {
+      headers: { Authorization: 'Bearer ' + token('provider|support-1') },
+    });
+    expect(staffCustomerRoute.status).toBe(403);
   });
 });
