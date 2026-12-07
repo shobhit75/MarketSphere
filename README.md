@@ -43,7 +43,7 @@ Open:
 - Express API readiness: http://localhost:4000/api/v1/health/ready
 - FastAPI docs: http://localhost:8000/docs
 
-The Compose stack starts PostgreSQL and Redis, runs SQL migrations, then starts Express, the BullMQ worker, FastAPI and Next.js. PostgreSQL and Redis ports are bound to localhost.
+The Compose stack starts PostgreSQL and Redis, runs SQL migrations, then starts FastAPI, Express, the BullMQ worker and Next.js. Express calls FastAPI through the internal processing:8000 Compose address with a bounded timeout. PostgreSQL, Redis and the processing port are bound to localhost.
 
 The BullMQ worker schedules a reservation expiry scan on startup and every 30 seconds. Each job processes up to 100 due reservations. Expiry transitions are made in PostgreSQL, not Redis.
 
@@ -72,9 +72,12 @@ The web UI lets you choose customer or seller mode and change the demo record ID
 Customer:
 - `GET /api/v1/catalog/products`
 - `GET /api/v1/catalog/products/:productId`
+- `GET /api/v1/catalog/feed` (Express loads current catalog prices/stock and delegates ranking to FastAPI)
+- `POST /api/v1/catalog/recommendations` (customer identity required; bounded request-supplied preference signals)
 - `GET /api/v1/cart`
 - `PUT /api/v1/cart/items`
 - `DELETE /api/v1/cart/items/:skuId`
+- `POST /api/v1/checkout/quote` (read-only cart quote; authoritative prices come from PostgreSQL)
 - `POST /api/v1/checkout`
 - `GET /api/v1/orders`
 - `GET /api/v1/orders/:orderId`
@@ -97,7 +100,7 @@ Seller:
 - `POST /api/v1/seller/returns/:returnId/receive`
 - `GET /api/v1/seller/commissions`
 
-See `docs/06-checkout-flow.md`, `docs/07-seller-catalog-stock-api.md`, `docs/09-reservation-expiry-worker.md` and `docs/10-sandbox-payment-lifecycle.md` and `docs/11-returns-restock-lifecycle.md` and `docs/12-seller-commission-statement.md` and `docs/13-pricing-feed-engine.md` and `docs/14-recommendation-engine.md` for contracts and invariants.
+See `docs/06-checkout-flow.md`, `docs/07-seller-catalog-stock-api.md`, `docs/09-reservation-expiry-worker.md` and `docs/10-sandbox-payment-lifecycle.md` and `docs/11-returns-restock-lifecycle.md` and `docs/12-seller-commission-statement.md` and `docs/13-pricing-feed-engine.md` and `docs/14-recommendation-engine.md` and `docs/15-express-processing-integration.md` for contracts and invariants.
 
 ## Validation
 
@@ -116,6 +119,6 @@ The PostgreSQL test suite covers checkout, seller ownership/receipts, reservatio
 - The local HMAC-signed charge/refund simulator does not connect to a real provider and does not move money. Successful sandbox charges append commission accruals; successful sandbox refunds append reversals and mark received returns refunded. Real PSP integration, credentials, failed-refund retry/reconciliation and payment credential handling remain unimplemented.
 - Checkout creates a pending order and a 15-minute inventory reservation. The worker releases expired holds every 30 seconds. A successful sandbox payment commits the reservation. Shipping address capture remains unimplemented.
 - Seller stock receipt adds inventory and appends a stock ledger event; stock adjustment/decrease and warehouse assignment workflows are not implemented.
-- Production PSP refunds, payout/settlement execution, admin dashboards, seller approval, discounts, product reviews, shipping, pricing/feed processing and recommendations remain assessment work. A received return is not treated as refunded until a successful sandbox refund webhook.
-- FastAPI is a service scaffold; its pricing/feed/recommendation algorithms are not claimed complete.
+- Production PSP refunds, payout/settlement execution, admin dashboards, seller approval, discounts, product reviews, shipping integrations, recommendation history/event tracking, advanced ranking evaluation and storefront UI wiring for the new feed/recommendation/quote endpoints remain assessment work. A received return is not treated as refunded until a successful sandbox refund webhook.
+- FastAPI provides deterministic pricing, feed and recommendation calculations. Express orchestrates requests and keeps PostgreSQL authoritative; ranking inputs still lack real popularity/event history, and recommendation profiles are supplied with each request rather than retrieved from stored user history.
 - Use synthetic data and provider sandboxes only. Never submit real customer records or payment credentials.

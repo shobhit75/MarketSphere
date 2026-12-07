@@ -8,8 +8,8 @@ This file tracks implementation evidence against the fifteen mandatory exercises
 | 02 | Commerce backend APIs | Public catalog, customer cart/checkout/order reads, seller-owned product/SKU APIs, stock receipts, sandbox payment and customer returns/seller restock and sandbox refund endpoints; promotions, production PSP refunds, reviews and payout settlement execution remain |
 | 03 | Commerce database model | Core migrations plus checkout-cart binding, payment webhook/charge uniqueness and commission/refund ledger schema; SQL-first schema and constraints documented |
 | 04 | Marketplace security | Seller ownership is enforced in data access; customer/seller identity adapters are development-only; production authentication, RBAC, upload security and rate limits remain |
-| 05 | Python pricing/feed engine | FastAPI pricing quote and weighted feed ranking endpoints with integer arithmetic, deterministic ordering and validation tests; Express integration and live catalog retrieval remain |
-| 06 | Recommendation service | FastAPI category-affinity ranking with recent-category signals, hard filters, stable ordering and popularity fallback; Express orchestration and live user-signal retrieval remain |
+| 05 | Python pricing/feed engine | FastAPI pricing quote and weighted feed ranking endpoints with integer arithmetic, deterministic ordering and validation tests; Express cart quote and live catalog feed orchestration use PostgreSQL-sourced prices/stock; popularity signals remain unavailable |
+| 06 | Recommendation service | FastAPI category-affinity ranking with recent-category signals, hard filters, stable ordering and popularity fallback; Express supplies live catalog candidates and bounded request-supplied preference signals; persisted user-signal retrieval and event tracking remain |
 | 07 | Inventory reservation engine | Atomic reserve/commit/release/expiry, transactional checkout and payment commit, append-only movements and concurrency/idempotency tests |
 | 08 | Third-party integrations | Local HMAC-signed charge/refund simulator, webhook deduplication and commission accrual/reversal ledger implemented; real payment/shipping/email/object-storage provider integrations remain |
 | 09 | Docker marketplace environment | Compose stack for web, API, processing, worker, PostgreSQL and Redis with health checks |
@@ -68,7 +68,7 @@ The payment flow is a deterministic local simulator; no external PSP is connecte
 - POST /feed/rank applies a versioned fixed-weight ranking (relevance 50%, popularity 20%, availability 20%, freshness 10%) and stable tie-break ordering.
 - The processing service receives candidate values from its caller and does not fetch or mutate PostgreSQL records. Express remains the source of truth.
 - Request bounds, duplicate IDs/SKUs, invalid currency, integer overflow, category filtering, out-of-stock filtering and ranking determinism are covered by tests.
-- Personalized recommendations and Express-to-processing orchestration remain separate work.
+- Express exposes a read-only cart quote from current PostgreSQL SKU prices and routes feed ranking to FastAPI using current catalog/stock rows. Popularity is explicitly zero until event analytics exist.
 
 
 ## Recommendation service evidence
@@ -77,4 +77,4 @@ The payment flow is a deterministic local simulator; no external PSP is connecte
 - Hard filters (excluded product IDs, price ceiling and in-stock-only) run before ranking.
 - category-affinity-v1 weights preferred category 40%, recent category 30%, popularity 20% and availability 10%.
 - When no eligible candidate matches the supplied category profile, popular-availability-fallback-v1 ranks by popularity and availability.
-- The service is stateless and does not fetch customer history or write PostgreSQL. Express must provide consent-appropriate signals and fresh candidate data.
+- The service is stateless and does not fetch customer history or write PostgreSQL. Express exposes a customer-scoped endpoint and supplies bounded request-supplied signals with current catalog candidates; stored profile history and production consent policy remain future work.

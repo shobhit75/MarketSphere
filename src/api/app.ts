@@ -5,6 +5,7 @@ import helmet from 'helmet';
 import { sql, type Kysely } from 'kysely';
 import type { Database } from '../database/types.js';
 import { DomainError } from '../inventory/reservations.js';
+import { createProcessingClient, ProcessingServiceError, type ProcessingClient } from '../processing/client.js';
 import { requireCustomer } from './middleware/demo-customer.js';
 import { requireSeller } from './middleware/demo-seller.js';
 import { catalogRouter } from './routes/catalog.js';
@@ -15,7 +16,7 @@ import { sellerRouter } from './routes/seller.js';
 import { paymentRouter } from './routes/payments.js';
 import { processSandboxPaymentWebhook } from '../payments/payment-service.js';
 
-export function createApp(db: Kysely<Database>) {
+export function createApp(db: Kysely<Database>, processing: ProcessingClient = createProcessingClient()) {
   const app = express();
   const allowedOrigins = (process.env.FRONTEND_ORIGIN ?? 'http://localhost:3000')
     .split(',')
@@ -102,9 +103,9 @@ export function createApp(db: Kysely<Database>) {
     });
   });
 
-  app.use('/api/v1/catalog', catalogRouter(db));
+  app.use('/api/v1/catalog', catalogRouter(db, processing));
   app.use('/api/v1/cart', requireCustomer, cartRouter(db));
-  app.use('/api/v1/checkout', requireCustomer, checkoutRouter(db));
+  app.use('/api/v1/checkout', requireCustomer, checkoutRouter(db, processing));
   app.use('/api/v1/orders', requireCustomer, ordersRouter(db));
   app.use('/api/v1', paymentRouter(db));
   app.use('/api/v1/seller', requireSeller(db), sellerRouter(db));
@@ -122,6 +123,7 @@ export function createApp(db: Kysely<Database>) {
   const errorHandler: ErrorRequestHandler = (error, _req, res, _next) => {
     const isInvalidJson = error instanceof SyntaxError && 'body' in error;
     const domainError = error instanceof DomainError ? error : undefined;
+    const processingError = error instanceof ProcessingServiceError ? error : undefined;
     const conflictCodes = new Set([
       'INSUFFICIENT_STOCK',
       'IDEMPOTENCY_CONFLICT',
@@ -131,7 +133,6 @@ export function createApp(db: Kysely<Database>) {
       'MIXED_CURRENCY',
       'CART_ALREADY_CHECKED_OUT',
       'SKU_CODE_TAKEN',
-      'IDEMPOTENCY_CONFLICT',
       'INVENTORY_LIMIT_REACHED',
       'PAYMENT_STATE_CONFLICT',
       'RETURN_STATE_CONFLICT',
@@ -142,14 +143,16 @@ export function createApp(db: Kysely<Database>) {
     ]);
     const statusCode = isInvalidJson
       ? 400
-      : domainError
-        ? (conflictCodes.has(domainError.code) ? 409 : ['RESERVATION_NOT_FOUND', 'SELLER_RESOURCE_NOT_FOUND', 'WAREHOUSE_NOT_FOUND', 'PAYMENT_NOT_FOUND', 'ORDER_NOT_FOUND', 'RETURN_NOT_FOUND'].includes(domainError.code) ? 404
-          : domainError.code === 'INVALID_WEBHOOK_SIGNATURE' ? 401
-          : domainError.code === 'PAYMENT_WEBHOOK_NOT_CONFIGURED' ? 503
-          : 400)
-        : 500;
+      : processingError
+        ? processingError.statusCode
+        : domainError
+          ? (conflictCodes.has(domainError.code) ? 409 : ['RESERVATION_NOT_FOUND', 'SELLER_RESOURCE_NOT_FOUND', 'WAREHOUSE_NOT_FOUND', 'PAYMENT_NOT_FOUND', 'ORDER_NOT_FOUND', 'RETURN_NOT_FOUND'].includes(domainError.code) ? 404
+            : domainError.code === 'INVALID_WEBHOOK_SIGNATURE' ? 401
+            : domainError.code === 'PAYMENT_WEBHOOK_NOT_CONFIGURED' ? 503
+            : 400)
+          : 500;
 
-    if (!isInvalidJson && !domainError) {
+    if (!isInvalidJson && !domainError && !processingError) {
       console.error(JSON.stringify({
         level: 'error',
         event: 'request_failed',
@@ -160,10 +163,10 @@ export function createApp(db: Kysely<Database>) {
 
     res.status(statusCode).json({
       error: {
-        code: isInvalidJson ? 'INVALID_JSON' : domainError?.code ?? 'INTERNAL_SERVER_ERROR',
+        code: isInvalidJson ? 'INVALID_JSON' : processingError?.code ?? domainError?.code ?? 'INTERNAL_SERVER_ERROR',
         message: isInvalidJson
           ? 'Request body must contain valid JSON.'
-          : domainError?.message ?? 'An unexpected error occurred.',
+          : processingError?.message ?? domainError?.message ?? 'An unexpected error occurred.',
         requestId: res.locals.requestId,
       },
     });
