@@ -39,7 +39,7 @@ export function paymentRouter(db: Kysely<Database>): Router {
       return;
     }
 
-    const orderId = positiveId(req.params.orderId, 'orderId');
+    const orderId = positiveId(String(req.params.orderId ?? ''), 'orderId');
     const idempotencyKey = req.header('idempotency-key');
     if (!idempotencyKey) throw new InvalidRequestError('Idempotency-Key header is required');
 
@@ -58,7 +58,7 @@ export function paymentRouter(db: Kysely<Database>): Router {
       return;
     }
 
-    const paymentId = positiveId(req.params.paymentId, 'paymentId');
+    const paymentId = positiveId(String(req.params.paymentId ?? ''), 'paymentId');
     const status = (req.body as { status?: unknown } | undefined)?.status;
     if (status !== 'succeeded' && status !== 'failed') {
       throw new InvalidRequestError('status must be succeeded or failed');
