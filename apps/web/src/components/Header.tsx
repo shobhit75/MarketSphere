@@ -33,7 +33,7 @@ export function Header() {
 
   function saveIdentity() {
     const clean = identity.trim();
-    if (!/^[1-9]\d{0,18}$/.test(clean)) return;
+    if (!/^[1-9]\\d{0,18}$/.test(clean)) return;
     setDemoIdentity(role, clean);
     queryClient.clear();
   }
@@ -44,6 +44,7 @@ export function Header() {
         <Link href="/" className="brand">MarketSphere</Link>
         <nav aria-label="Main navigation" className="main-nav">
           <Link href="/">Shop</Link>
+          <Link href="/login">Sign in</Link>
           {role === "customer" ? (
             <>
               <Link href="/cart">Cart</Link>
