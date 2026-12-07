@@ -142,6 +142,28 @@ describe('seller catalog and stock receipts', () => {
     expect(ledger.rows[0]!.count).toBe(1);
   });
 
+  it('applies concurrent duplicate stock receipts only once', async () => {
+    const fixture = await seedBasics(pool, 1);
+    const input = {
+      warehouseId: fixture.warehouseId,
+      quantity: 7,
+    };
+
+    const results = await Promise.all([
+      receiveSellerStock(db, fixture.sellerId, fixture.skuId, input, 'receipt-stock-race'),
+      receiveSellerStock(db, fixture.sellerId, fixture.skuId, input, 'receipt-stock-race'),
+    ]);
+
+    expect(results.filter((result) => !result.replayed)).toHaveLength(1);
+    expect(results.filter((result) => result.replayed)).toHaveLength(1);
+
+    const balance = await pool.query<{ on_hand: number }>(
+      'SELECT on_hand FROM inventory WHERE sku_id = $1 AND warehouse_id = $2',
+      [fixture.skuId, fixture.warehouseId],
+    );
+    expect(balance.rows[0]!.on_hand).toBe(8);
+  });
+
   it('rejects using one receipt idempotency key for different quantities', async () => {
     const fixture = await seedBasics(pool, 1);
     await receiveSellerStock(
