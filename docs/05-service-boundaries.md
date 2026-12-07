@@ -10,7 +10,7 @@ PostgreSQL is the marketplace system of record. Express is the only service that
 | Products, variants and SKUs | Express + PostgreSQL | Seller ownership is enforced by database constraints and API checks |
 | Warehouses, inventory, reservations and stock ledger | Express + PostgreSQL | Transactional inventory operations; FastAPI cannot reserve stock |
 | Carts, orders and order lines | Express + PostgreSQL | Express validates and persists every state transition |
-| Payment attempts, refunds and webhook receipts | Express + PostgreSQL | Provider callbacks are authenticated, deduplicated and persisted by Express |
+| Payment attempts, refunds and webhook receipts | Express + PostgreSQL | Sandbox callbacks use HMAC verification and an idempotent event ledger; real provider adapters remain follow-up work |
 | Commission rules and settlement ledger | Express + PostgreSQL | The computation may be delegated; the financial record is persisted by Express |
 | Pricing/commission calculation | FastAPI processing module | Pure calculation from a versioned input; Express validates and persists the result |
 | Catalog feed normalization | FastAPI processing module | Input/output processing; no direct catalog writes |
@@ -37,13 +37,23 @@ PostgreSQL is the marketplace system of record. Express is the only service that
 - That service atomically changes only active reservations, decrements `inventory.reserved`, and appends a release movement. Duplicate/concurrent attempts are no-ops.
 - If a job fails partway through, completed transitions remain committed; retry safely processes remaining active reservations.
 
+## Sandbox payment and stock commit
+
+- Express creates a payment intent using the order amount/currency stored in PostgreSQL; the browser cannot choose the charge amount.
+- The local simulator creates an HMAC-SHA256-signed event and sends it through the same raw-body verifier as an inbound sandbox webhook.
+- Event receipt, payment status, order status and reservation commit share one PostgreSQL transaction.
+- On success, every active/unexpired order reservation changes to committed, and both `inventory.on_hand` and `inventory.reserved` decrease by its quantity.
+- An append-only stock movement records `kind='commit'`, negative on-hand/reserved deltas and a unique reservation-scoped idempotency key.
+- Provider event IDs and the partial one-successful-charge-per-order index protect against duplicate delivery/capture.
+- This is a local simulator only: it does not call a real provider and does not charge money.
+
 ## Failure behavior
 
 - A FastAPI timeout or unavailable service must not create a partially written order, stock movement or settlement. Express either uses a documented deterministic fallback (recommendation only) or fails the relevant calculation request safely.
-- Calculation retries use the same input/version and must return the same result. A retry must not create a second settlement.
+- A late successful payment after the reservation has expired is rejected and the database transaction rolls back the webhook event and payment/order updates. A real provider integration must design a provider-specific compensating-refund/reconciliation path for this case.
 - Redis is not authoritative. A Redis outage may pause background processing, but it must not corrupt inventory/order/payment records. Due reservations remain active in PostgreSQL and are eligible for a later scan after Redis recovers.
 - Database transactions and unique constraints remain the final protection against duplicate business effects.
 
 ## Current implementation status
 
-The monorepo includes the SQL-first PostgreSQL schema, Express catalog/cart/checkout/order/seller APIs, transactional inventory reservation and release, the BullMQ reservation-expiry worker, FastAPI health/readiness service and Next.js storefront/seller workspace. Payment/shipping provider integrations, production authentication/RBAC, pricing/feed algorithms, recommendation logic, returns/refunds and seller settlements remain follow-on assessment work.
+The monorepo includes the SQL-first PostgreSQL schema, Express catalog/cart/checkout/order/seller APIs, transactional inventory reservation/commit/release, the BullMQ reservation-expiry worker, a local HMAC-signed sandbox payment lifecycle, FastAPI health/readiness service and Next.js storefront/seller workspace. Real payment/shipping provider integrations, production authentication/RBAC, pricing/feed algorithms, recommendation logic, returns/refunds and seller settlements remain follow-on assessment work.

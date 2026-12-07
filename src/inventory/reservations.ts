@@ -219,3 +219,124 @@ export async function releaseReservation(
     return { released: true };
   });
 }
+
+
+export class ReservationExpiredError extends DomainError {
+  constructor() {
+    super('The order no longer has all required active stock reservations.', 'RESERVATION_EXPIRED');
+  }
+}
+
+export class InventoryInvariantError extends DomainError {
+  constructor() {
+    super('Inventory could not be committed because its reserved balance is inconsistent.', 'INVENTORY_INVARIANT_FAILED');
+  }
+}
+
+/**
+ * Commit every active, unexpired reservation for an order. The caller must run
+ * this inside the transaction that changes the payment and order state.
+ *
+ * Reservation totals are compared per SKU/warehouse to the immutable order
+ * lines before any balance is changed. This prevents a late payment from
+ * consuming stock that has already been released by the expiry worker.
+ */
+export async function commitOrderReservations(
+  trx: Transaction<Database>,
+  orderId: string | number,
+): Promise<{ committedReservations: number; committedQuantity: number }> {
+  const id = String(orderId);
+  if (!/^[1-9]\d{0,18}$/.test(id)) {
+    throw new InvalidRequestError('orderId must be a positive database ID');
+  }
+
+  const orderLines = await trx
+    .selectFrom('order_items')
+    .select([
+      'sku_id',
+      'warehouse_id',
+      sql<number>`sum(quantity)::integer`.as('quantity'),
+    ])
+    .where('order_id', '=', id)
+    .groupBy(['sku_id', 'warehouse_id'])
+    .orderBy('sku_id')
+    .orderBy('warehouse_id')
+    .execute();
+
+  if (orderLines.length === 0) throw new ReservationExpiredError();
+
+  const reservations = await trx
+    .selectFrom('reservations')
+    .select(['id', 'sku_id', 'warehouse_id', 'quantity'])
+    .where('order_id', '=', id)
+    .where('status', '=', 'active')
+    .where('expires_at', '>', sql<Date>`now()`)
+    .orderBy('sku_id')
+    .orderBy('warehouse_id')
+    .orderBy('id')
+    .forUpdate()
+    .execute();
+
+  const expectedByStock = new Map(
+    orderLines.map((line) => [String(line.sku_id) + ':' + String(line.warehouse_id), line.quantity]),
+  );
+  const reservedByStock = new Map<string, number>();
+  for (const reservation of reservations) {
+    const key = String(reservation.sku_id) + ':' + String(reservation.warehouse_id);
+    reservedByStock.set(key, (reservedByStock.get(key) ?? 0) + reservation.quantity);
+  }
+
+  if (expectedByStock.size !== reservedByStock.size) throw new ReservationExpiredError();
+  for (const [key, quantity] of expectedByStock) {
+    if (reservedByStock.get(key) !== quantity) throw new ReservationExpiredError();
+  }
+
+  let committedQuantity = 0;
+  for (const reservation of reservations) {
+    const transitioned = await trx
+      .updateTable('reservations')
+      .set({ status: 'committed' })
+      .where('id', '=', reservation.id)
+      .where('status', '=', 'active')
+      .where('expires_at', '>', sql<Date>`now()`)
+      .returning('id')
+      .executeTakeFirst();
+
+    if (!transitioned) throw new ReservationExpiredError();
+
+    const inventory = await trx
+      .updateTable('inventory')
+      .set({
+        on_hand: sql<number>`on_hand - ${reservation.quantity}`,
+        reserved: sql<number>`reserved - ${reservation.quantity}`,
+        updated_at: sql<Date>`now()`,
+      })
+      .where('sku_id', '=', reservation.sku_id)
+      .where('warehouse_id', '=', reservation.warehouse_id)
+      .where('on_hand', '>=', reservation.quantity)
+      .where('reserved', '>=', reservation.quantity)
+      .returning('sku_id')
+      .executeTakeFirst();
+
+    if (!inventory) throw new InventoryInvariantError();
+
+    await trx
+      .insertInto('stock_movements')
+      .values({
+        sku_id: reservation.sku_id,
+        warehouse_id: reservation.warehouse_id,
+        kind: 'commit',
+        delta_on_hand: -reservation.quantity,
+        delta_reserved: -reservation.quantity,
+        reservation_id: reservation.id,
+        order_id: id,
+        note: 'payment_succeeded',
+        idempotency_key: 'commit:' + reservation.id,
+      })
+      .execute();
+
+    committedQuantity += reservation.quantity;
+  }
+
+  return { committedReservations: reservations.length, committedQuantity };
+}

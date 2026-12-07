@@ -12,6 +12,8 @@ import { cartRouter } from './routes/cart.js';
 import { checkoutRouter } from './routes/checkout.js';
 import { ordersRouter } from './routes/orders.js';
 import { sellerRouter } from './routes/seller.js';
+import { paymentRouter } from './routes/payments.js';
+import { processSandboxPaymentWebhook } from '../payments/payment-service.js';
 
 export function createApp(db: Kysely<Database>) {
   const app = express();
@@ -47,6 +49,21 @@ export function createApp(db: Kysely<Database>) {
 
     next();
   });
+
+  // Signed callbacks must be checked against the exact raw request bytes.
+  app.post(
+    '/api/v1/webhooks/sandbox-payments',
+    express.raw({ type: 'application/json', limit: '64kb' }),
+    async (req, res) => {
+      const result = await processSandboxPaymentWebhook(
+        db,
+        req.body as Buffer,
+        req.header('x-payment-signature'),
+        process.env.PAYMENT_WEBHOOK_SECRET ?? '',
+      );
+      res.status(200).json({ data: result });
+    },
+  );
 
   app.use(express.json({ limit: '1mb' }));
 
@@ -89,6 +106,7 @@ export function createApp(db: Kysely<Database>) {
   app.use('/api/v1/cart', requireCustomer, cartRouter(db));
   app.use('/api/v1/checkout', requireCustomer, checkoutRouter(db));
   app.use('/api/v1/orders', requireCustomer, ordersRouter(db));
+  app.use('/api/v1', requireCustomer, paymentRouter(db));
   app.use('/api/v1/seller', requireSeller(db), sellerRouter(db));
 
   app.use((_req, res) => {
@@ -115,11 +133,17 @@ export function createApp(db: Kysely<Database>) {
       'SKU_CODE_TAKEN',
       'IDEMPOTENCY_CONFLICT',
       'INVENTORY_LIMIT_REACHED',
+      'PAYMENT_STATE_CONFLICT',
+      'RESERVATION_EXPIRED',
+      'INVENTORY_INVARIANT_FAILED',
     ]);
     const statusCode = isInvalidJson
       ? 400
       : domainError
-        ? (conflictCodes.has(domainError.code) ? 409 : ['RESERVATION_NOT_FOUND', 'SELLER_RESOURCE_NOT_FOUND', 'WAREHOUSE_NOT_FOUND'].includes(domainError.code) ? 404 : 400)
+        ? (conflictCodes.has(domainError.code) ? 409 : ['RESERVATION_NOT_FOUND', 'SELLER_RESOURCE_NOT_FOUND', 'WAREHOUSE_NOT_FOUND', 'PAYMENT_NOT_FOUND', 'ORDER_NOT_FOUND'].includes(domainError.code) ? 404
+          : domainError.code === 'INVALID_WEBHOOK_SIGNATURE' ? 401
+          : domainError.code === 'PAYMENT_WEBHOOK_NOT_CONFIGURED' ? 503
+          : 400)
         : 500;
 
     if (!isInvalidJson && !domainError) {

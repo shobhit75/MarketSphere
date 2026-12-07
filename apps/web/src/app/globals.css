@@ -120,6 +120,7 @@ small { font-size: .82rem; }
 .state-actions { margin-top: 5px; }
 .notice { border-left: 4px solid var(--gold); padding: 14px 16px; background: #fff7df; border-radius: 0 8px 8px 0; }
 .notice p { margin: 5px 0 0; }
+.notice-success { border-left-color: var(--success); background: #eaf5ee; }
 .narrow-page { max-width: 720px; }
 .section-heading { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 10px; }
 .section-heading h1, .section-heading h2 { margin: 0; }

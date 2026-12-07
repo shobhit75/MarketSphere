@@ -9,9 +9,10 @@ Multi-vendor commerce, inventory and order platform for the Orion LMS Project 04
 | apps/web | Next.js storefront and seller workspace; talks to Express over HTTP |
 | src/api | Express REST API; authoritative marketplace business boundary |
 | src/database and migrations | Kysely typed queries and SQL-first PostgreSQL schema |
-| src/inventory | Atomic stock reservation, expiry, release and append-only ledger |
+| src/inventory | Atomic stock reservation, commit, expiry, release and append-only ledger |
 | src/seller | Seller product/SKU and stock receipt domain services |
 | src/checkout | Transactional cart-to-order checkout |
+| src/payments | Idempotent sandbox payment intents, HMAC webhook verification and reservation commit |
 | src/worker | BullMQ worker; scheduled reservation expiry processing |
 | services/processing | FastAPI bounded pricing/feed/recommendation computation |
 | packages/contracts | Shared service health and TypeScript contracts |
@@ -73,6 +74,9 @@ Customer:
 - `POST /api/v1/checkout`
 - `GET /api/v1/orders`
 - `GET /api/v1/orders/:orderId`
+- `POST /api/v1/orders/:orderId/payment-intents` (local sandbox only)
+- `POST /api/v1/payments/:paymentId/sandbox-complete` (local sandbox only)
+- `POST /api/v1/webhooks/sandbox-payments` (HMAC verified)
 
 Seller:
 - `GET /api/v1/seller/warehouses`
@@ -82,7 +86,7 @@ Seller:
 - `POST /api/v1/seller/products/:productId/skus`
 - `POST /api/v1/seller/skus/:skuId/stock-receipts`
 
-See `docs/06-checkout-flow.md`, `docs/07-seller-catalog-stock-api.md` and `docs/09-reservation-expiry-worker.md` for contracts and invariants.
+See `docs/06-checkout-flow.md`, `docs/07-seller-catalog-stock-api.md`, `docs/09-reservation-expiry-worker.md` and `docs/10-sandbox-payment-lifecycle.md` for contracts and invariants.
 
 ## Validation
 
@@ -93,12 +97,13 @@ See `docs/06-checkout-flow.md`, `docs/07-seller-catalog-stock-api.md` and `docs/
     cd services/processing
     python -m pytest
 
-The PostgreSQL test suite covers checkout, seller ownership/receipts and reservation expiry. The Docker Compose CI job builds the Next.js app, starts the complete stack, and smoke-tests the web/API/processing endpoints.
+The PostgreSQL test suite covers checkout, seller ownership/receipts, reservation expiry and sandbox payment/commit behavior. The Docker Compose CI job builds the Next.js app, starts the complete stack, and smoke-tests the web/API/processing endpoints.
 
 ## Explicit limitations
 
 - Customer/seller demo identity headers are development-only; production authentication and RBAC are not implemented.
-- Checkout creates a pending order and a 15-minute inventory reservation. The worker releases expired holds every 30 seconds. Shipping address capture, payment initiation/webhooks remain unimplemented.
+- The local HMAC-signed payment simulator does not connect to a real provider and does not charge money. Real provider integration, refunds/compensation and payment credential handling remain unimplemented.
+- Checkout creates a pending order and a 15-minute inventory reservation. The worker releases expired holds every 30 seconds. A successful sandbox payment commits the reservation. Shipping address capture remains unimplemented.
 - Seller stock receipt adds inventory and appends a stock ledger event; stock adjustment/decrease and warehouse assignment workflows are not implemented.
 - Admin dashboards, seller approval, discounts, reviews, returns/refunds, shipping, settlements, pricing/feed processing and recommendations remain assessment work.
 - FastAPI is a service scaffold; its pricing/feed/recommendation algorithms are not claimed complete.
