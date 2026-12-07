@@ -1,11 +1,11 @@
 import type { ColumnType, Generated } from 'kysely';
 
-// Hand-written types for the tables the application code touches so far.
-// The SQL migrations are the source of truth: a TypeScript type documents
-// intent, it never replaces a database constraint.
-// bigint columns come back from node-postgres as strings.
+// SQL migrations are the schema source of truth. These types cover the tables
+// touched by application queries; database constraints remain authoritative.
+// PostgreSQL bigint values are returned by node-postgres as strings.
 type BigId = ColumnType<string, string | number, string | number>;
 type NullableBigId = ColumnType<string | null, string | number | null | undefined, string | number | null>;
+type BigIntAmount = ColumnType<string, string | number, string | number>;
 type WithDefault<T> = ColumnType<T, T | undefined, T>;
 
 export type ReservationStatus = 'active' | 'committed' | 'released' | 'expired';
@@ -16,6 +16,51 @@ export type StockMovementKind =
   | 'commit'
   | 'adjustment'
   | 'return_restock';
+
+export interface CustomersTable {
+  id: Generated<string>;
+  email: string;
+  full_name: string;
+  created_at: Generated<Date>;
+}
+
+export interface SellersTable {
+  id: Generated<string>;
+  legal_name: string;
+  email: string;
+  status: WithDefault<'pending' | 'active' | 'suspended'>;
+  created_at: Generated<Date>;
+}
+
+export interface ProductsTable {
+  id: Generated<string>;
+  seller_id: BigId;
+  name: string;
+  description: string | null;
+  category: string;
+  status: WithDefault<'draft' | 'active' | 'archived'>;
+  created_at: Generated<Date>;
+}
+
+export interface SkusTable {
+  id: Generated<string>;
+  product_id: BigId;
+  seller_id: BigId;
+  sku_code: string;
+  attributes: ColumnType<Record<string, unknown>, Record<string, unknown> | undefined, Record<string, unknown>>;
+  price_minor: BigIntAmount;
+  currency: string;
+  status: WithDefault<'active' | 'discontinued'>;
+  created_at: Generated<Date>;
+}
+
+export interface WarehousesTable {
+  id: Generated<string>;
+  code: string;
+  name: string;
+  city: string | null;
+  created_at: Generated<Date>;
+}
 
 export interface InventoryTable {
   sku_id: BigId;
@@ -50,8 +95,55 @@ export interface StockMovementsTable {
   created_at: Generated<Date>;
 }
 
+export interface CartsTable {
+  id: Generated<string>;
+  customer_id: BigId;
+  status: WithDefault<'active' | 'converted' | 'abandoned'>;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+}
+
+export interface CartItemsTable {
+  cart_id: BigId;
+  sku_id: BigId;
+  quantity: number;
+  added_at: Generated<Date>;
+}
+
+export interface OrdersTable {
+  id: Generated<string>;
+  customer_id: BigId;
+  status: WithDefault<'pending' | 'confirmed' | 'paid' | 'cancelled' | 'fulfilled'>;
+  currency: string;
+  discount_minor: ColumnType<string, string | number | undefined, string | number>;
+  total_minor: BigIntAmount;
+  idempotency_key: string;
+  checkout_cart_id: NullableBigId;
+  created_at: Generated<Date>;
+}
+
+export interface OrderItemsTable {
+  id: Generated<string>;
+  order_id: BigId;
+  sku_id: BigId;
+  seller_id: BigId;
+  warehouse_id: BigId;
+  quantity: number;
+  unit_price_minor: BigIntAmount;
+  line_total_minor: Generated<string>;
+}
+
 export interface Database {
+  customers: CustomersTable;
+  sellers: SellersTable;
+  products: ProductsTable;
+  skus: SkusTable;
+  warehouses: WarehousesTable;
   inventory: InventoryTable;
   reservations: ReservationsTable;
   stock_movements: StockMovementsTable;
+  carts: CartsTable;
+  cart_items: CartItemsTable;
+  orders: OrdersTable;
+  order_items: OrderItemsTable;
 }
