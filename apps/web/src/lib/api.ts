@@ -213,6 +213,7 @@ export interface Warehouse {
 }
 
 export interface OrderLine {
+  orderItemId: string;
   skuId: string;
   skuCode: string;
   productName: string;
@@ -243,6 +244,32 @@ export interface PaymentResult {
   orderStatus: string;
   committedReservations: number;
   committedQuantity: number;
+}
+
+export type ReturnStatus = "requested" | "approved" | "received" | "refunded" | "rejected";
+
+export interface ReturnItem {
+  id: string;
+  orderItemId: string;
+  skuId: string;
+  skuCode: string;
+  productName: string;
+  sellerId: string;
+  warehouseId: string;
+  quantity: number;
+  restock: boolean;
+  unitPriceMinor: string;
+  lineTotalMinor: string;
+}
+
+export interface ReturnRecord {
+  id: string;
+  orderId: string;
+  status: ReturnStatus;
+  reason: string | null;
+  createdAt: string;
+  sellerId: string;
+  items: ReturnItem[];
 }
 
 export interface Order {
@@ -381,6 +408,36 @@ export const api = {
     }
     return result;
   },
+
+  requestReturn: (
+    orderId: string,
+    input: { reason?: string; items: Array<{ orderItemId: string; quantity: number }> },
+  ) => request<ReturnRecord>(
+    `/orders/${encodeURIComponent(orderId)}/returns`,
+    json("POST", input),
+    "customer",
+  ),
+
+  orderReturns: (orderId: string) =>
+    request<ReturnRecord[]>(`/orders/${encodeURIComponent(orderId)}/returns`, {}, "customer"),
+
+  sellerReturns: () => request<ReturnRecord[]>("/seller/returns", {}, "seller"),
+
+  reviewReturn: (
+    returnId: string,
+    decision: "approved" | "rejected",
+  ) => request<ReturnRecord>(
+    `/seller/returns/${encodeURIComponent(returnId)}/review`,
+    json("POST", { decision }),
+    "seller",
+  ),
+
+  receiveReturn: (returnId: string, restock: boolean) =>
+    request<ReturnRecord>(
+      `/seller/returns/${encodeURIComponent(returnId)}/receive`,
+      json("POST", { restock }),
+      "seller",
+    ),
 
   orders: async (): Promise<Order[]> => {
     const rows = await request<Array<{

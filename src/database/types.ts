@@ -155,6 +155,24 @@ export interface PaymentWebhookEventsTable {
   received_at: Generated<Date>;
 }
 
+export type ReturnStatus = 'requested' | 'approved' | 'received' | 'refunded' | 'rejected';
+
+export interface ReturnsTable {
+  id: Generated<string>;
+  order_id: BigId;
+  status: WithDefault<ReturnStatus>;
+  reason: string | null;
+  created_at: Generated<Date>;
+}
+
+export interface ReturnItemsTable {
+  id: Generated<string>;
+  return_id: BigId;
+  order_item_id: BigId;
+  quantity: number;
+  restock: WithDefault<boolean>;
+}
+
 export interface Database {
   customers: CustomersTable;
   sellers: SellersTable;
@@ -170,4 +188,6 @@ export interface Database {
   order_items: OrderItemsTable;
   payments: PaymentsTable;
   payment_webhook_events: PaymentWebhookEventsTable;
+  returns: ReturnsTable;
+  return_items: ReturnItemsTable;
 }

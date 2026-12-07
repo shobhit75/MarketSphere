@@ -2,6 +2,10 @@ import { Router } from 'express';
 import { sql, type Kysely } from 'kysely';
 import type { Database } from '../../database/types.js';
 import { InvalidRequestError } from '../../inventory/reservations.js';
+import {
+  listCustomerReturns,
+  requestCustomerReturn,
+} from '../../returns/return-service.js';
 
 function parsePage(value: unknown, fallback: number, max: number): number {
   if (value === undefined) return fallback;
@@ -53,6 +57,23 @@ export function ordersRouter(db: Kysely<Database>): Router {
     });
   });
 
+  router.get('/:orderId/returns', async (req, res) => {
+    const orderId = String(req.params.orderId ?? '');
+    const returns = await listCustomerReturns(db, String(res.locals.customerId), orderId);
+    res.status(200).json({ data: returns });
+  });
+
+  router.post('/:orderId/returns', async (req, res) => {
+    const orderId = String(req.params.orderId ?? '');
+    const result = await requestCustomerReturn(
+      db,
+      String(res.locals.customerId),
+      orderId,
+      req.body,
+    );
+    res.status(result.replayed ? 200 : 201).json({ data: result.data, replayed: result.replayed });
+  });
+
   router.get('/:orderId', async (req, res) => {
     if (!/^[1-9]\d{0,18}$/.test(req.params.orderId)) {
       throw new InvalidRequestError('orderId must be a positive database ID');
@@ -81,6 +102,7 @@ export function ordersRouter(db: Kysely<Database>): Router {
       .innerJoin('skus', 'skus.id', 'order_items.sku_id')
       .innerJoin('products', 'products.id', 'skus.product_id')
       .select([
+        'order_items.id as orderItemId',
         'order_items.sku_id as skuId',
         'order_items.seller_id as sellerId',
         'order_items.warehouse_id as warehouseId',

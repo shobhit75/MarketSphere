@@ -21,6 +21,12 @@ export const useOrders = () =>
 export const useOrder = (id: string) =>
   useQuery({ queryKey: ["order", id], queryFn: () => api.order(id) });
 
+export const useOrderReturns = (id: string) =>
+  useQuery({ queryKey: ["order-returns", id], queryFn: () => api.orderReturns(id) });
+
+export const useSellerReturns = () =>
+  useQuery({ queryKey: ["seller-returns"], queryFn: api.sellerReturns, retry: false });
+
 export const useSellerProducts = () =>
   useQuery({ queryKey: ["seller-products"], queryFn: api.sellerProducts, retry: false });
 

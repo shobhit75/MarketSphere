@@ -5,7 +5,7 @@ This file tracks implementation evidence against the fifteen mandatory exercises
 | Assessment | Scope | Current evidence / status |
 |---|---|---|
 | 01 | Storefront and seller UI | Customer catalog/product/cart/checkout/order pages and seller catalog/inventory pages call Express directly; production auth and E2E evidence remain |
-| 02 | Commerce backend APIs | Public catalog, customer cart/checkout/order reads, seller-owned product/SKU APIs, stock receipts and sandbox payment endpoints; promotions, returns, reviews and settlements remain |
+| 02 | Commerce backend APIs | Public catalog, customer cart/checkout/order reads, seller-owned product/SKU APIs, stock receipts, sandbox payment and customer returns/seller restock endpoints; promotions, refunds, reviews and settlements remain |
 | 03 | Commerce database model | Core migrations plus checkout-cart binding and payment webhook/charge uniqueness migrations; SQL-first schema and constraints documented |
 | 04 | Marketplace security | Seller ownership is enforced in data access; customer/seller identity adapters are development-only; production authentication, RBAC, upload security and rate limits remain |
 | 05 | Python pricing/feed engine | FastAPI scaffold only; deterministic algorithms and feed endpoints remain |
@@ -15,7 +15,7 @@ This file tracks implementation evidence against the fifteen mandatory exercises
 | 09 | Docker marketplace environment | Compose stack for web, API, processing, worker, PostgreSQL and Redis with health checks |
 | 10 | Git collaboration and reviews | Branch/PR workflow and review templates present; branch protection evidence remains |
 | 11 | Marketplace CI/CD | CI for backend/web type checks, database, Python and Compose build/smoke validation; deployment/promotion/rollback remain |
-| 12 | Commerce test suite | Database constraints, inventory/checkout concurrency, seller receipts, reservation expiry, payment event replay and stock commit tests |
+| 12 | Commerce test suite | Database constraints, inventory/checkout concurrency, seller receipts, reservation expiry, payment event replay/stock commit and return quantity/restock tests |
 | 13 | API documentation | Checkout, seller catalog/stock, storefront, expiry-worker and sandbox-payment notes; generated OpenAPI and Postman collection remain |
 | 14 | Marketplace deployment | Not implemented |
 | 15 | Incident simulation | Not implemented |
@@ -35,3 +35,13 @@ This file tracks implementation evidence against the fifteen mandatory exercises
 ## Explicit sandbox limitation
 
 The payment flow is a deterministic local simulator; no external PSP is connected and no real money is charged. A production PSP adapter needs provider-specific signature verification, credentials, retry/reconciliation, late-success compensation/refund behavior and operational review.
+
+
+## Return/restock evidence
+
+- Customers can request returns only for their own paid or fulfilled orders.
+- A return request contains one seller's order lines; a database trigger enforces cumulative quantities across separate requests.
+- Sellers can list, approve/reject and receive only returns containing their own items.
+- Receipt can restock the original fulfilment warehouse or record receipt without restock.
+- Restock inventory increment and append-only return ledger event are one transaction; repeat receive is idempotent.
+- Return status `received` is not treated as `refunded`; financial refund execution is follow-up work.
