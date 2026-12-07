@@ -6,8 +6,7 @@ import { sql, type Kysely } from 'kysely';
 import type { Database } from '../database/types.js';
 import { DomainError } from '../inventory/reservations.js';
 import { createProcessingClient, ProcessingServiceError, type ProcessingClient } from '../processing/client.js';
-import { requireCustomer } from './middleware/demo-customer.js';
-import { requireSeller } from './middleware/demo-seller.js';
+import { assertAuthenticationConfiguration, authenticate, requireRoles } from './middleware/auth.js';
 import { catalogRouter } from './routes/catalog.js';
 import { cartRouter } from './routes/cart.js';
 import { checkoutRouter } from './routes/checkout.js';
@@ -17,6 +16,7 @@ import { paymentRouter } from './routes/payments.js';
 import { processSandboxPaymentWebhook } from '../payments/payment-service.js';
 
 export function createApp(db: Kysely<Database>, processing: ProcessingClient = createProcessingClient()) {
+  if (process.env.NODE_ENV === 'production') assertAuthenticationConfiguration();
   const app = express();
   const allowedOrigins = (process.env.FRONTEND_ORIGIN ?? 'http://localhost:3000')
     .split(',')
@@ -95,6 +95,19 @@ export function createApp(db: Kysely<Database>, processing: ProcessingClient = c
     }
   });
 
+  app.get('/api/v1/auth/me', authenticate(db), (_req, res) => {
+    const principal = res.locals.authPrincipal;
+    res.status(200).json({
+      data: {
+        subject: principal.subject,
+        role: principal.role,
+        customerId: principal.customerId,
+        sellerId: principal.sellerId,
+        authMethod: principal.authMethod,
+      },
+    });
+  });
+
   app.get('/api/v1', (_req, res) => {
     res.status(200).json({
       name: 'MarketSphere API',
@@ -104,11 +117,11 @@ export function createApp(db: Kysely<Database>, processing: ProcessingClient = c
   });
 
   app.use('/api/v1/catalog', catalogRouter(db, processing));
-  app.use('/api/v1/cart', requireCustomer, cartRouter(db));
-  app.use('/api/v1/checkout', requireCustomer, checkoutRouter(db, processing));
-  app.use('/api/v1/orders', requireCustomer, ordersRouter(db));
+  app.use('/api/v1/cart', authenticate(db), requireRoles('customer'), cartRouter(db));
+  app.use('/api/v1/checkout', authenticate(db), requireRoles('customer'), checkoutRouter(db, processing));
+  app.use('/api/v1/orders', authenticate(db), requireRoles('customer'), ordersRouter(db));
   app.use('/api/v1', paymentRouter(db));
-  app.use('/api/v1/seller', requireSeller(db), sellerRouter(db));
+  app.use('/api/v1/seller', authenticate(db), requireRoles('seller'), sellerRouter(db));
 
   app.use((_req, res) => {
     res.status(404).json({

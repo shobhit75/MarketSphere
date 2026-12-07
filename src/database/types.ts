@@ -8,6 +8,8 @@ type NullableBigId = ColumnType<string | null, string | number | null | undefine
 type BigIntAmount = ColumnType<string, string | number, string | number>;
 type WithDefault<T> = ColumnType<T, T | undefined, T>;
 
+export type AuthRole = 'customer' | 'seller' | 'support_agent' | 'operations_analyst' | 'finance_admin' | 'platform_admin';
+
 export type ReservationStatus = 'active' | 'committed' | 'released' | 'expired';
 export type StockMovementKind =
   | 'receipt'
@@ -194,7 +196,18 @@ export interface ReturnItemsTable {
   restock: WithDefault<boolean>;
 }
 
+export interface AuthIdentitiesTable {
+  subject: string;
+  role: AuthRole;
+  customer_id: BigId | null;
+  seller_id: BigId | null;
+  is_active: WithDefault<boolean>;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+}
+
 export interface Database {
+  auth_identities: AuthIdentitiesTable;
   customers: CustomersTable;
   sellers: SellersTable;
   products: ProductsTable;

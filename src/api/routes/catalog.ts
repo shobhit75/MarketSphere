@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { sql, type Kysely } from 'kysely';
 import type { Database } from '../../database/types.js';
 import { InvalidRequestError } from '../../inventory/reservations.js';
-import { requireCustomer } from '../middleware/demo-customer.js';
+import { authenticate, requireRoles } from '../middleware/auth.js';
 import {
   ProcessingServiceError,
   type FeedRankInput,
@@ -298,7 +298,7 @@ export function catalogRouter(
     });
   });
 
-  router.post('/recommendations', requireCustomer, async (req, res) => {
+  router.post('/recommendations', authenticate(db), requireRoles('customer'), async (req, res) => {
     const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body)
       ? req.body as Record<string, unknown>
       : {};

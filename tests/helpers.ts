@@ -8,7 +8,7 @@ export function newPool(): pg.Pool {
 export async function resetDatabase(pool: pg.Pool): Promise<void> {
   // TRUNCATE does not fire the append-only row triggers, so tests can start clean.
   await pool.query(`
-    TRUNCATE customers, sellers, products, skus, warehouses, inventory, stock_movements,
+    TRUNCATE auth_identities, customers, sellers, products, skus, warehouses, inventory, stock_movements,
              orders, order_items, reservations, returns, return_items, payments, payment_webhook_events,
              commission_rules, commissions, carts, cart_items, discounts, discount_redemptions
     RESTART IDENTITY CASCADE`);
