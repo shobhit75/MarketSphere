@@ -85,6 +85,7 @@ describe('Clerk session authentication and RBAC', () => {
     const header = Buffer.from(JSON.stringify({
       alg: 'RS256',
       typ: 'JWT',
+      kid: 'marketsphere-test-signing-key',
       cat: 'cl_B7d4PD111AAA',
     })).toString('base64url');
     const payload = Buffer.from(JSON.stringify({
