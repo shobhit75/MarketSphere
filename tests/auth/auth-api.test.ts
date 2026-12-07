@@ -8,7 +8,7 @@ import { createApp } from '../../src/api/app.js';
 import { databaseUrl } from '../env.js';
 import { newPool, resetDatabase, seedBasics } from '../helpers.js';
 
-const issuer = 'https://identity.marketsphere.test/';
+const issuer = 'https://marketsphere-test.clerk.accounts.dev';
 const authorizedParty = 'http://localhost:3000';
 const signingKeys = generateKeyPairSync('rsa', {
   modulusLength: 2048,
@@ -86,7 +86,7 @@ describe('Clerk session authentication and RBAC', () => {
     const payload = Buffer.from(JSON.stringify({
       iss: issuer,
       sub: subject,
-      sid: 'sess_marketsphere_test',
+      sid: 'sess_2Ro7e2IxrffdqBboq8KfB6eGbIy',
       azp: authorizedParty,
       iat: now,
       nbf: now - 5,
@@ -100,11 +100,11 @@ describe('Clerk session authentication and RBAC', () => {
   it('uses the database role, not role or party claims supplied by the token', async () => {
     const fixture = await seedBasics(pool, 2);
     await pool.query(
-      "INSERT INTO auth_identities(subject, role, customer_id) VALUES ('user_testcustomer1', 'customer', $1)",
+      "INSERT INTO auth_identities(subject, role, customer_id) VALUES ('user_2RfWKJREkjKbHZy0Wqa5qrHeAnb', 'customer', $1)",
       [fixture.customerId],
     );
 
-    const bearer = token('user_testcustomer1', {
+    const bearer = token('user_2RfWKJREkjKbHZy0Wqa5qrHeAnb', {
       role: 'platform_admin',
       customerId: fixture.customerId,
       sellerId: fixture.sellerId,
@@ -115,7 +115,7 @@ describe('Clerk session authentication and RBAC', () => {
     });
     expect(identityResponse.status).toBe(200);
     expect((await identityResponse.json()).data).toMatchObject({
-      subject: 'user_testcustomer1',
+      subject: 'user_2RfWKJREkjKbHZy0Wqa5qrHeAnb',
       role: 'customer',
       customerId: fixture.customerId,
       sellerId: null,
@@ -158,12 +158,12 @@ describe('Clerk session authentication and RBAC', () => {
   it('rejects identities that are not provisioned or have been disabled', async () => {
     const fixture = await seedBasics(pool, 1);
     await pool.query(
-      "INSERT INTO auth_identities(subject, role, customer_id, is_active) VALUES ('user_testdisabledcustomer', 'customer', $1, false)",
+      "INSERT INTO auth_identities(subject, role, customer_id, is_active) VALUES ('user_8RfWKJREkjKbHZy0Wqa5qrHeAnb', 'customer', $1, false)",
       [fixture.customerId],
     );
 
     const response = await fetch(baseUrl + '/api/v1/auth/me', {
-      headers: { Authorization: 'Bearer ' + token('user_testdisabledcustomer') },
+      headers: { Authorization: 'Bearer ' + token('user_8RfWKJREkjKbHZy0Wqa5qrHeAnb') },
     });
     expect(response.status).toBe(401);
   });
@@ -184,7 +184,7 @@ describe('Clerk session authentication and RBAC', () => {
 
   it('provisions one customer from a verified primary Clerk email and is idempotent', async () => {
     const originalFetch = globalThis.fetch;
-    const clerkUserId = 'user_marketsphere_bootstrap';
+    const clerkUserId = 'user_6RfWKJREkjKbHZy0Wqa5qrHeAnb';
     const email = 'verified.buyer@example.com';
 
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -260,26 +260,26 @@ describe('Clerk session authentication and RBAC', () => {
   it('requires an active seller mapping and prevents staff roles using seller routes', async () => {
     const fixture = await seedBasics(pool, 1);
     await pool.query(
-      "INSERT INTO auth_identities(subject, role, seller_id) VALUES ('user_testseller1', 'seller', $1)",
+      "INSERT INTO auth_identities(subject, role, seller_id) VALUES ('user_9RfWKJREkjKbHZy0Wqa5qrHeAnb', 'seller', $1)",
       [fixture.sellerId],
     );
     await pool.query(
-      "INSERT INTO auth_identities(subject, role) VALUES ('user_testsupport1', 'support_agent')",
+      "INSERT INTO auth_identities(subject, role) VALUES ('user_7RfWKJREkjKbHZy0Wqa5qrHeAnb', 'support_agent')",
     );
 
     const sellerResponse = await fetch(baseUrl + '/api/v1/seller/products', {
-      headers: { Authorization: 'Bearer ' + token('user_testseller1') },
+      headers: { Authorization: 'Bearer ' + token('user_9RfWKJREkjKbHZy0Wqa5qrHeAnb') },
     });
     expect(sellerResponse.status).toBe(200);
 
     const staffResponse = await fetch(baseUrl + '/api/v1/seller/products', {
-      headers: { Authorization: 'Bearer ' + token('user_testsupport1') },
+      headers: { Authorization: 'Bearer ' + token('user_7RfWKJREkjKbHZy0Wqa5qrHeAnb') },
     });
     expect(staffResponse.status).toBe(403);
     expect((await staffResponse.json()).error.code).toBe('ROLE_FORBIDDEN');
 
     const staffCustomerRoute = await fetch(baseUrl + '/api/v1/cart', {
-      headers: { Authorization: 'Bearer ' + token('user_testsupport1') },
+      headers: { Authorization: 'Bearer ' + token('user_7RfWKJREkjKbHZy0Wqa5qrHeAnb') },
     });
     expect(staffCustomerRoute.status).toBe(403);
   });
