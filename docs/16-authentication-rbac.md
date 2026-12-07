@@ -23,7 +23,7 @@ The verifier accepts only RS256 and requires:
 
 The verifier reads a base64-encoded PEM SubjectPublicKeyInfo RSA public key from AUTH_JWT_PUBLIC_KEY_BASE64. The key must be at least 2048 bits. The API never receives the issuer's private signing key. This release uses one configured public key; JWKS discovery, key-ID rotation and multi-key rollover are future work.
 
-In production, NODE_ENV=production causes API startup to fail unless issuer, audience and public-key configuration are present and valid. Keep the public key and issuer settings aligned with the trusted token issuer. Do not place private keys, access tokens or production credentials in source control.
+In production, the API process runs with NODE_ENV=production (set API_NODE_ENV=production when using the supplied Compose file), causing startup to fail unless issuer, audience and public-key configuration are present and valid. Keep the public key and issuer settings aligned with the trusted token issuer. Do not place private keys, access tokens or production credentials in source control.
 
 ## Database role mapping
 
