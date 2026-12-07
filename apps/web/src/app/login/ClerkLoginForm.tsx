@@ -273,7 +273,7 @@ export function ClerkLoginForm() {
 
         <footer className="login-footer">
           <span>MarketSphere</span>
-          <button type="button" className="login-resend-button" onClick={resetEmail}>
+          <button type="button" className="login-resend-button" onClick={changeEmail}>
             Change email
           </button>
         </footer>
