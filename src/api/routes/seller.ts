@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import type { Kysely } from 'kysely';
+import { sql, type Kysely } from 'kysely';
 import type { Database } from '../../database/types.js';
 import {
   addSellerSku,
@@ -24,6 +24,52 @@ function positiveId(value: string, label: string): string {
 
 export function sellerRouter(db: Kysely<Database>): Router {
   const router = Router();
+
+  router.get('/commissions', async (_req, res) => {
+    const sellerId = String(res.locals.sellerId);
+    const balances = await db
+      .selectFrom('commissions')
+      .innerJoin('order_items', 'order_items.id', 'commissions.order_item_id')
+      .innerJoin('orders', 'orders.id', 'order_items.order_id')
+      .select([
+        'orders.currency as currency',
+        sql<string>`coalesce(sum(case when commissions.kind = 'accrual' then commissions.amount_minor else 0 end), 0)::text`.as('accruedMinor'),
+        sql<string>`coalesce(sum(case when commissions.kind = 'reversal' then commissions.amount_minor else 0 end), 0)::text`.as('reversedMinor'),
+        sql<string>`coalesce(sum(case when commissions.kind = 'accrual' then commissions.amount_minor when commissions.kind = 'reversal' then -commissions.amount_minor else 0 end), 0)::text`.as('netMinor'),
+      ])
+      .where('commissions.seller_id', '=', sellerId)
+      .groupBy('orders.currency')
+      .orderBy('orders.currency')
+      .execute();
+
+    const entries = await db
+      .selectFrom('commissions')
+      .innerJoin('order_items', 'order_items.id', 'commissions.order_item_id')
+      .innerJoin('orders', 'orders.id', 'order_items.order_id')
+      .innerJoin('skus', 'skus.id', 'order_items.sku_id')
+      .innerJoin('products', 'products.id', 'skus.product_id')
+      .leftJoin('return_items', 'return_items.id', 'commissions.return_item_id')
+      .select([
+        'commissions.id as id',
+        'commissions.kind as kind',
+        'commissions.order_item_id as orderItemId',
+        'return_items.return_id as returnId',
+        'orders.id as orderId',
+        'orders.currency as currency',
+        'products.name as productName',
+        'commissions.base_minor as baseMinor',
+        'commissions.rate_bps as rateBps',
+        'commissions.amount_minor as amountMinor',
+        'commissions.created_at as createdAt',
+      ])
+      .where('commissions.seller_id', '=', sellerId)
+      .orderBy('commissions.created_at', 'desc')
+      .orderBy('commissions.id', 'desc')
+      .limit(100)
+      .execute();
+
+    res.status(200).json({ data: { balances, entries } });
+  });
 
   router.get('/returns', async (_req, res) => {
     const returns = await listSellerReturns(db, String(res.locals.sellerId));

@@ -4,8 +4,8 @@ This file tracks implementation evidence against the fifteen mandatory exercises
 
 | Assessment | Scope | Current evidence / status |
 |---|---|---|
-| 01 | Storefront and seller UI | Customer catalog/product/cart/checkout/order pages and seller catalog/inventory pages call Express directly; production auth and E2E evidence remain |
-| 02 | Commerce backend APIs | Public catalog, customer cart/checkout/order reads, seller-owned product/SKU APIs, stock receipts, sandbox payment and customer returns/seller restock and sandbox refund endpoints; promotions, production PSP refunds, reviews and settlements remain |
+| 01 | Storefront and seller UI | Customer catalog/product/cart/checkout/order pages and seller catalog/inventory/returns/commission ledger pages call Express directly; production auth and E2E evidence remain |
+| 02 | Commerce backend APIs | Public catalog, customer cart/checkout/order reads, seller-owned product/SKU APIs, stock receipts, sandbox payment and customer returns/seller restock and sandbox refund endpoints; promotions, production PSP refunds, reviews and payout settlement execution remain |
 | 03 | Commerce database model | Core migrations plus checkout-cart binding, payment webhook/charge uniqueness and commission/refund ledger schema; SQL-first schema and constraints documented |
 | 04 | Marketplace security | Seller ownership is enforced in data access; customer/seller identity adapters are development-only; production authentication, RBAC, upload security and rate limits remain |
 | 05 | Python pricing/feed engine | FastAPI scaffold only; deterministic algorithms and feed endpoints remain |
@@ -44,7 +44,7 @@ The payment flow is a deterministic local simulator; no external PSP is connecte
 - Sellers can list, approve/reject and receive only returns containing their own items.
 - Receipt can restock the original fulfilment warehouse or record receipt without restock.
 - Restock inventory increment and append-only return ledger event are one transaction; repeat receive is idempotent.
-- Return status `received` is not treated as `refunded`; financial refund execution is follow-up work.
+- Return status `received` is not treated as `refunded`; a separate successful signed sandbox refund event is required.
 
 
 ## Refund and commission evidence
@@ -53,3 +53,10 @@ The payment flow is a deterministic local simulator; no external PSP is connecte
 - A customer can create a sandbox refund intent only after seller receipt; the amount is derived from returned quantities and stored order prices.
 - A valid successful refund webhook marks the return refunded and appends one commission reversal per return line using the original accrual rate.
 - Failed refunds leave returns received; duplicate events do not reverse commission twice. No real money moves and production PSP refunds/reconciliation remain unimplemented.
+
+
+## Seller commission statement evidence
+
+- Seller-only GET /api/v1/seller/commissions returns append-only commission accrual and reversal rows for the authenticated seller identity.
+- Balances are grouped by currency to avoid adding incompatible minor units.
+- The seller UI labels the view as a commission ledger, not a payout statement; no settlement or bank transfer is recorded.

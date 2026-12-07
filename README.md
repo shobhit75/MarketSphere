@@ -74,7 +74,9 @@ Customer:
 - `DELETE /api/v1/cart/items/:skuId`
 - `POST /api/v1/checkout`
 - `GET /api/v1/orders`
-- `GET /api/v1/orders/:orderId`\n- `POST /api/v1/orders/:orderId/returns`\n- `GET /api/v1/orders/:orderId/returns`
+- `GET /api/v1/orders/:orderId`
+- `POST /api/v1/orders/:orderId/returns`
+- `GET /api/v1/orders/:orderId/returns`
 - `POST /api/v1/orders/:orderId/payment-intents` (local sandbox only)
 - `POST /api/v1/returns/:returnId/refund-intents` (local sandbox only; received returns only)
 - `POST /api/v1/payments/:paymentId/sandbox-complete` (local sandbox only)
@@ -86,9 +88,13 @@ Seller:
 - `POST /api/v1/seller/products`
 - `PATCH /api/v1/seller/products/:productId`
 - `POST /api/v1/seller/products/:productId/skus`
-- `POST /api/v1/seller/skus/:skuId/stock-receipts`\n- `GET /api/v1/seller/returns`\n- `POST /api/v1/seller/returns/:returnId/review`\n- `POST /api/v1/seller/returns/:returnId/receive`
+- `POST /api/v1/seller/skus/:skuId/stock-receipts`
+- `GET /api/v1/seller/returns`
+- `POST /api/v1/seller/returns/:returnId/review`
+- `POST /api/v1/seller/returns/:returnId/receive`
+- `GET /api/v1/seller/commissions`
 
-See `docs/06-checkout-flow.md`, `docs/07-seller-catalog-stock-api.md`, `docs/09-reservation-expiry-worker.md` and `docs/10-sandbox-payment-lifecycle.md` and `docs/11-returns-restock-lifecycle.md` for contracts and invariants.
+See `docs/06-checkout-flow.md`, `docs/07-seller-catalog-stock-api.md`, `docs/09-reservation-expiry-worker.md` and `docs/10-sandbox-payment-lifecycle.md` and `docs/11-returns-restock-lifecycle.md` and `docs/12-seller-commission-statement.md` for contracts and invariants.
 
 ## Validation
 
@@ -99,7 +105,7 @@ See `docs/06-checkout-flow.md`, `docs/07-seller-catalog-stock-api.md`, `docs/09-
     cd services/processing
     python -m pytest
 
-The PostgreSQL test suite covers checkout, seller ownership/receipts, reservation expiry, sandbox payment/commit, and customer returns with seller review/restock. The Docker Compose CI job builds the Next.js app, starts the complete stack, and smoke-tests the web/API/processing endpoints.
+The PostgreSQL test suite covers checkout, seller ownership/receipts, reservation expiry, sandbox charge/refund, commission accrual/reversal, seller commission statement isolation, and customer returns with seller review/restock. The Docker Compose CI job builds the Next.js app, starts the complete stack, and smoke-tests the web/API/processing endpoints.
 
 ## Explicit limitations
 
@@ -107,6 +113,6 @@ The PostgreSQL test suite covers checkout, seller ownership/receipts, reservatio
 - The local HMAC-signed charge/refund simulator does not connect to a real provider and does not move money. Successful sandbox charges append commission accruals; successful sandbox refunds append reversals and mark received returns refunded. Real PSP integration, credentials, failed-refund retry/reconciliation and payment credential handling remain unimplemented.
 - Checkout creates a pending order and a 15-minute inventory reservation. The worker releases expired holds every 30 seconds. A successful sandbox payment commits the reservation. Shipping address capture remains unimplemented.
 - Seller stock receipt adds inventory and appends a stock ledger event; stock adjustment/decrease and warehouse assignment workflows are not implemented.
-- Production refund execution, admin dashboards, seller approval, discounts, product reviews, shipping, settlements, pricing/feed processing and recommendations remain assessment work. A received return is not treated as refunded until a successful sandbox refund webhook.
+- Production PSP refunds, payout/settlement execution, admin dashboards, seller approval, discounts, product reviews, shipping, pricing/feed processing and recommendations remain assessment work. A received return is not treated as refunded until a successful sandbox refund webhook.
 - FastAPI is a service scaffold; its pricing/feed/recommendation algorithms are not claimed complete.
 - Use synthetic data and provider sandboxes only. Never submit real customer records or payment credentials.
