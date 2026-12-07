@@ -89,6 +89,7 @@ describe('Clerk session authentication and RBAC', () => {
       sid: 'sess_marketsphere_test',
       azp: authorizedParty,
       iat: now,
+      nbf: now - 5,
       exp: now + 300,
       ...overrides,
     })).toString('base64url');
@@ -99,11 +100,11 @@ describe('Clerk session authentication and RBAC', () => {
   it('uses the database role, not role or party claims supplied by the token', async () => {
     const fixture = await seedBasics(pool, 2);
     await pool.query(
-      "INSERT INTO auth_identities(subject, role, customer_id) VALUES ('provider|customer-1', 'customer', $1)",
+      "INSERT INTO auth_identities(subject, role, customer_id) VALUES ('user_testcustomer1', 'customer', $1)",
       [fixture.customerId],
     );
 
-    const bearer = token('provider|customer-1', {
+    const bearer = token('user_testcustomer1', {
       role: 'platform_admin',
       customerId: fixture.customerId,
       sellerId: fixture.sellerId,
@@ -114,7 +115,7 @@ describe('Clerk session authentication and RBAC', () => {
     });
     expect(identityResponse.status).toBe(200);
     expect((await identityResponse.json()).data).toMatchObject({
-      subject: 'provider|customer-1',
+      subject: 'user_testcustomer1',
       role: 'customer',
       customerId: fixture.customerId,
       sellerId: null,
@@ -157,12 +158,12 @@ describe('Clerk session authentication and RBAC', () => {
   it('rejects identities that are not provisioned or have been disabled', async () => {
     const fixture = await seedBasics(pool, 1);
     await pool.query(
-      "INSERT INTO auth_identities(subject, role, customer_id, is_active) VALUES ('provider|disabled-customer', 'customer', $1, false)",
+      "INSERT INTO auth_identities(subject, role, customer_id, is_active) VALUES ('user_testdisabledcustomer', 'customer', $1, false)",
       [fixture.customerId],
     );
 
     const response = await fetch(baseUrl + '/api/v1/auth/me', {
-      headers: { Authorization: 'Bearer ' + token('provider|disabled-customer') },
+      headers: { Authorization: 'Bearer ' + token('user_testdisabledcustomer') },
     });
     expect(response.status).toBe(401);
   });
@@ -259,26 +260,26 @@ describe('Clerk session authentication and RBAC', () => {
   it('requires an active seller mapping and prevents staff roles using seller routes', async () => {
     const fixture = await seedBasics(pool, 1);
     await pool.query(
-      "INSERT INTO auth_identities(subject, role, seller_id) VALUES ('provider|seller-1', 'seller', $1)",
+      "INSERT INTO auth_identities(subject, role, seller_id) VALUES ('user_testseller1', 'seller', $1)",
       [fixture.sellerId],
     );
     await pool.query(
-      "INSERT INTO auth_identities(subject, role) VALUES ('provider|support-1', 'support_agent')",
+      "INSERT INTO auth_identities(subject, role) VALUES ('user_testsupport1', 'support_agent')",
     );
 
     const sellerResponse = await fetch(baseUrl + '/api/v1/seller/products', {
-      headers: { Authorization: 'Bearer ' + token('provider|seller-1') },
+      headers: { Authorization: 'Bearer ' + token('user_testseller1') },
     });
     expect(sellerResponse.status).toBe(200);
 
     const staffResponse = await fetch(baseUrl + '/api/v1/seller/products', {
-      headers: { Authorization: 'Bearer ' + token('provider|support-1') },
+      headers: { Authorization: 'Bearer ' + token('user_testsupport1') },
     });
     expect(staffResponse.status).toBe(403);
     expect((await staffResponse.json()).error.code).toBe('ROLE_FORBIDDEN');
 
     const staffCustomerRoute = await fetch(baseUrl + '/api/v1/cart', {
-      headers: { Authorization: 'Bearer ' + token('provider|support-1') },
+      headers: { Authorization: 'Bearer ' + token('user_testsupport1') },
     });
     expect(staffCustomerRoute.status).toBe(403);
   });
