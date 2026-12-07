@@ -6,7 +6,7 @@ import { sql, type Kysely } from 'kysely';
 import type { Database } from '../database/types.js';
 import { DomainError } from '../inventory/reservations.js';
 import { createProcessingClient, ProcessingServiceError, type ProcessingClient } from '../processing/client.js';
-import { assertAuthenticationConfiguration, authenticate, requireRoles } from './middleware/auth.js';
+import { assertAuthenticationConfiguration, authenticate, bootstrapClerkCustomer, requireRoles } from './middleware/auth.js';
 import { catalogRouter } from './routes/catalog.js';
 import { cartRouter } from './routes/cart.js';
 import { checkoutRouter } from './routes/checkout.js';
@@ -94,6 +94,8 @@ export function createApp(db: Kysely<Database>, processing: ProcessingClient = c
       });
     }
   });
+
+  app.post('/api/v1/auth/bootstrap', bootstrapClerkCustomer(db));
 
   app.get('/api/v1/auth/me', authenticate(db), (_req, res) => {
     const principal = res.locals.authPrincipal;

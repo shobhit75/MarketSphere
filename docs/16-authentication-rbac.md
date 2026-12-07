@@ -1,49 +1,58 @@
 # Authentication and role-based access control
 
-## Scope
+## Authentication provider
 
-The Express API accepts RS256-signed JWT access tokens from a trusted external identity provider. The API verifies the signature and standard access-token claims, then resolves the user's current role and marketplace-party binding from PostgreSQL.
+MarketSphere uses Clerk for customer sign-in and sign-up with email verification codes. The Next.js UI calls Clerk's email-code methods; Clerk sends and verifies the code and manages the browser session. MarketSphere never stores passwords or OTP values.
 
-This is API authentication and authorization, not a complete login product. The application does not collect passwords, issue tokens, implement password reset/MFA, or expose an endpoint that can assign roles. Those functions remain with the chosen identity provider and a controlled operator provisioning process.
+The Clerk SDK is optional in local development while its environment keys are blank. In that mode, the storefront keeps the existing demo identity selector. Once a Clerk publishable key is configured, the application uses Clerk controls and does not fall back to demo identity headers.
 
-## Token contract
+## Email-code flow
 
-Send the token on protected routes:
+1. A visitor enters an email address and selects **Send OTP**.
+2. The frontend starts Clerk's `signUpIfMissing` email-code flow, so it can handle sign-in and new account creation without revealing whether the email is already registered.
+3. The visitor enters the six-digit code. Existing users complete sign-in; a verified new user is transferred to Clerk sign-up and completes the account.
+4. The frontend gets a Clerk session token and calls `POST /api/v1/auth/bootstrap`.
+5. The API independently verifies the token, retrieves the user from Clerk's Backend API, and requires the primary email address to have `verified` status.
+6. If the Clerk subject is not mapped yet, the API creates or matches a local customer row and inserts a `customer` role mapping. Existing seller and staff mappings are preserved. No role, party ID or user email supplied by the browser is trusted.
 
-~~~http
-Authorization: Bearer <access-token>
-~~~
+The dedicated Clerk application **MarketSphere** has been created in the connected workspace. Its development instance is configured for email-code sign-in and sign-up, with password authentication disabled. The public publishable key and issuer are prefilled in `.env.example`. Add the instance's server secret key to your ignored local `.env` file before testing the complete API flow. Do not commit secret keys or session tokens.
 
-The verifier accepts only RS256 and requires:
-- iss to exactly match AUTH_JWT_ISSUER
-- aud to contain AUTH_JWT_AUDIENCE
-- a non-empty sub no longer than 255 characters
-- integer iat and exp claims, with a maximum token lifetime of one hour
-- an optional nbf claim that is already valid, allowing at most 60 seconds of clock skew
+## Runtime configuration
 
-The verifier reads a base64-encoded PEM SubjectPublicKeyInfo RSA public key from AUTH_JWT_PUBLIC_KEY_BASE64. The key must be at least 2048 bits. The API never receives the issuer's private signing key. This release uses one configured public key; JWKS discovery, key-ID rotation and multi-key rollover are future work.
+Configure these values from the **same Clerk application instance**:
 
-In production, the API process runs with NODE_ENV=production (set API_NODE_ENV=production when using the supplied Compose file), causing startup to fail unless issuer, audience and public-key configuration are present and valid. Keep the public key and issuer settings aligned with the trusted token issuer. Do not place private keys, access tokens or production credentials in source control.
+| Variable | Purpose |
+|---|---|
+| `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` | Public development publishable key used by Next.js |
+| `CLERK_SECRET_KEY` | Server-only Clerk Backend API and JWKS verification key |
+| `CLERK_ISSUER` | Exact session-token issuer for the selected Clerk instance |
+| `CLERK_AUTHORIZED_PARTIES` | Comma-separated trusted frontend origins, including scheme and port |
+
+The backend uses Clerk's `verifyToken` with the secret key, exact issuer and authorized-party allow-list. Clerk's JWKS is resolved by the SDK; do not replace this with an unverified JWT decode or a client-supplied role. Production API startup fails when the secret key, issuer or trusted origin list is missing.
+
+For local Compose development, copy `.env.example` to `.env` and add `CLERK_SECRET_KEY` from the MarketSphere development instance's Clerk Dashboard API keys. The app ID is `app_3NA8ez5jA4VHbvKgzIvDy1Z70p3`; the development instance ID is `ins_3NA8f3h3bvD7TlQbuLG8diYVNrC`. For production, store them as host secrets. Never place `CLERK_SECRET_KEY` in a `NEXT_PUBLIC_*` variable, Docker build argument, client bundle or source control. Only the publishable key belongs in the frontend build.
 
 ## Database role mapping
 
-Migration 0013_auth_identities.sql creates auth_identities. Each row maps one identity-provider sub to a role and, for customer/seller roles, the corresponding local party record.
+Migration `0013_auth_identities.sql` creates `auth_identities`. Each row maps a Clerk `sub` to a role and, for customer/seller roles, the corresponding local party record.
 
 Supported roles:
-- customer: must reference exactly one customer row
-- seller: must reference exactly one seller row
-- support_agent
-- operations_analyst
-- finance_admin
-- platform_admin
+- `customer`: must reference exactly one customer row
+- `seller`: must reference exactly one seller row
+- `support_agent`
+- `operations_analyst`
+- `finance_admin`
+- `platform_admin`
 
 Internal staff roles must not reference customer or seller rows. A customer or seller can have at most one mapped identity. Database constraints enforce the role-to-party shape and foreign-key ownership. The API loads role and party IDs from this table; JWT role, email, customer-ID and seller-ID claims are ignored.
 
-Provision identities through a reviewed, privileged database operation after the external identity has been verified. Example for an existing customer:
+A newly verified Clerk user is provisioned as a **customer only**. A matching local customer email can be linked only when that customer is not already mapped to another subject. The endpoint is idempotent for an already mapped active identity. Disabled identities are not reactivated automatically. Seller and staff role mappings remain controlled operator actions.
+
+Example for a reviewed existing customer mapping:
 
 ~~~sql
 INSERT INTO auth_identities (subject, role, customer_id)
-SELECT 'issuer-specific-subject', 'customer', id
+SELECT 'clerk-user-subject', 'customer', id
 FROM customers
 WHERE id = 1;
 ~~~
@@ -52,54 +61,54 @@ Example for internal staff:
 
 ~~~sql
 INSERT INTO auth_identities (subject, role)
-VALUES ('issuer-specific-staff-subject', 'support_agent');
+VALUES ('clerk-staff-subject', 'support_agent');
 ~~~
 
-Disable access immediately without deleting the audit mapping:
+Disable access immediately without deleting the mapping:
 
 ~~~sql
 UPDATE auth_identities
 SET is_active = false, updated_at = now()
-WHERE subject = 'issuer-specific-subject';
+WHERE subject = 'clerk-user-subject';
 ~~~
 
-Role changes and provisioning should use an audited operator workflow. Do not allow customers or sellers to change their own role or subject mapping.
+Do not allow customers or sellers to change their own role or subject mapping.
 
 ## Current route enforcement
 
 | Route group | Required role |
 |---|---|
-| /api/v1/cart | customer |
-| /api/v1/checkout | customer |
-| /api/v1/orders | customer |
+| `POST /api/v1/auth/bootstrap` | Verified Clerk session; provisions or resolves identity |
+| `GET /api/v1/auth/me` | Any active mapped identity |
+| `/api/v1/cart` | customer |
+| `/api/v1/checkout` | customer |
+| `/api/v1/orders` | customer |
 | Customer payment-intent and sandbox-completion routes | customer |
-| POST /api/v1/catalog/recommendations | customer |
-| /api/v1/seller | seller |
-| GET /api/v1/auth/me | Any valid mapped identity |
+| `POST /api/v1/catalog/recommendations` | customer |
+| `/api/v1/seller` | seller |
 
-The seller guard also requires the linked seller record to remain active. Customer and seller IDs placed in res.locals come from the verified database identity or the explicitly enabled local demo adapter, never from untrusted bearer-token claims.
+The seller guard also requires the linked seller record to remain active. Customer and seller IDs placed in `res.locals` come from the verified database identity or the explicitly enabled local demo adapter, never from untrusted bearer-token claims.
 
-The generic requireRoles(...roles) middleware is available for future staff routers. The current repository does not yet expose support, operations, finance or platform-admin business endpoints; those roles can authenticate and inspect /auth/me, but are not granted access to customer or seller routes.
+The generic `requireRoles(...roles)` middleware is available for future staff routers. The repository does not yet expose support, operations, finance or platform-admin business endpoints; those roles can authenticate and inspect `/auth/me`, but they are not granted access to customer or seller routes.
 
 Public catalog reads and health endpoints remain public. The sandbox payment webhook remains protected by its existing raw-body HMAC verification and is not a bearer-token route.
 
-## Local development
+## Local demo mode
 
-The existing X-Demo-Customer-ID and X-Demo-Seller-ID headers remain available only when both conditions hold:
-- NODE_ENV is not production
-- DEMO_AUTH_ENABLED=true
+The existing `X-Demo-Customer-ID` and `X-Demo-Seller-ID` headers remain available only when both conditions hold:
+- `NODE_ENV` is not `production`
+- `DEMO_AUTH_ENABLED=true`
 
 The adapter validates that the referenced customer exists and that the seller is active. It rejects a request containing both demo identity headers. A supplied bearer token takes precedence over demo headers. Production mode always rejects demo headers.
 
 ## Verification
 
-The API test suite covers valid RS256 access, invalid signatures, expired tokens, disabled identities, role mismatch, ignoring token-supplied role claims, and production rejection of demo headers. CI also runs the existing migration round-trip and full service tests.
+The PostgreSQL auth tests cover Clerk JWT signatures, issuer mismatch, expiry, disabled identities, role mismatch, ignored token-supplied role claims, idempotent customer bootstrap, and production rejection of demo headers. CI also runs migration round-trip, database, web type-check, FastAPI and Docker Compose checks.
 
-## Remaining work
+## Remaining security work
 
-- Integrate the selected identity provider's login, enrollment, MFA and token-issuance flow.
-- Add JWKS discovery and key rotation if the provider requires rotating signing keys.
-- Add reviewed staff provisioning and role-change audit workflows.
+- Add the MarketSphere Clerk development secret to local/runtime secrets; configure a separate production Clerk instance and production domain before deployment.
+- Add audited operator workflows for seller/staff provisioning and role changes.
 - Add support, operations, finance and platform-admin routers with narrowly scoped permissions.
-- Add end-to-end browser session/token renewal and logout/revocation behavior.
-- Add rate limiting and security monitoring at the authentication boundary.
+- Add browser-session renewal/logout/revocation tests, auth rate limiting, abuse monitoring and production end-to-end tests.
+- Restrict allowed origins to the exact local and production frontend URLs in each environment.

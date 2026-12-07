@@ -240,7 +240,9 @@ async function recordSaleCommissionAccruals(trx: Transaction<Database>, orderId:
         eb('effective_to', 'is', null),
         eb('effective_to', '>', sql<Date>`current_date`),
       ]))
+      .orderBy(sql<number>`case when seller_id is null then 1 else 0 end`, 'asc')
       .orderBy('seller_id', 'desc')
+      .orderBy(sql<number>`case when category is null then 1 else 0 end`, 'asc')
       .orderBy('category', 'desc')
       .orderBy('effective_from', 'desc')
       .orderBy('id', 'desc')

@@ -2,6 +2,21 @@ export type DemoRole = "customer" | "seller";
 
 const API_BASE = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000/api/v1").replace(/\/$/, "");
 
+type ClerkTokenProvider = () => Promise<string | null>;
+let clerkTokenProvider: ClerkTokenProvider | null = null;
+
+export function setClerkTokenProvider(provider: ClerkTokenProvider | null): void {
+  clerkTokenProvider = provider;
+}
+
+export interface AuthenticatedIdentity {
+  subject: string;
+  role: "customer" | "seller" | "support_agent" | "operations_analyst" | "finance_admin" | "platform_admin";
+  customerId: string | null;
+  sellerId: string | null;
+  authMethod: "clerk" | "demo";
+}
+
 export class ApiError extends Error {
   constructor(
     public readonly status: number,
@@ -63,8 +78,14 @@ async function request<T>(
     headers.set("content-type", "application/json");
   }
 
-  if (identity === "customer") headers.set("X-Demo-Customer-ID", currentCustomerId());
-  if (identity === "seller") headers.set("X-Demo-Seller-ID", currentSellerId());
+  if (identity !== "none" && process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY) {
+    // Never fall back to demo identity headers when Clerk is configured.
+    const token = await clerkTokenProvider?.();
+    if (token) headers.set("Authorization", `Bearer ${token}`);
+  } else {
+    if (identity === "customer") headers.set("X-Demo-Customer-ID", currentCustomerId());
+    if (identity === "seller") headers.set("X-Demo-Seller-ID", currentSellerId());
+  }
 
   let response: Response;
   try {
@@ -398,6 +419,18 @@ export interface CheckoutQuote {
 }
 
 export const api = {
+  authMe: (token?: string) => request<AuthenticatedIdentity>(
+    "/auth/me",
+    token ? { headers: { Authorization: `Bearer ${token}` } } : {},
+    token ? "none" : "customer",
+  ),
+
+  bootstrapAuth: (token: string) =>
+    request<AuthenticatedIdentity>("/auth/bootstrap", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+
   catalogFeed: async (query: { category?: string; currency?: string; limit?: number } = {}): Promise<CatalogFeed> => {
     const params = new URLSearchParams();
     params.set("limit", String(Math.min(100, Math.max(1, query.limit ?? 100))));

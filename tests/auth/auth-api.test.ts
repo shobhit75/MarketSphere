@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { generateKeyPairSync, sign } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
@@ -8,8 +8,17 @@ import { createApp } from '../../src/api/app.js';
 import { databaseUrl } from '../env.js';
 import { newPool, resetDatabase, seedBasics } from '../helpers.js';
 
-const issuer = 'https://identity.marketsphere.test/';
-const audience = 'marketsphere-api';
+const { clerkUserMock } = vi.hoisted(() => ({ clerkUserMock: vi.fn() }));
+vi.mock('@clerk/backend', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@clerk/backend')>();
+  return {
+    ...actual,
+    createClerkClient: vi.fn(() => ({ users: { getUser: clerkUserMock } })),
+  };
+});
+
+const issuer = 'https://marketsphere-test.clerk.accounts.dev';
+const authorizedParty = 'http://localhost:3000';
 const signingKeys = generateKeyPairSync('rsa', {
   modulusLength: 2048,
   publicKeyEncoding: { type: 'spki', format: 'pem' },
@@ -20,9 +29,8 @@ const wrongKeys = generateKeyPairSync('rsa', {
   publicKeyEncoding: { type: 'spki', format: 'pem' },
   privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
 });
-const publicKeyBase64 = Buffer.from(signingKeys.publicKey, 'utf8').toString('base64');
 
-describe('production access-token authentication and RBAC', () => {
+describe('Clerk session authentication and RBAC', () => {
   let pool: pg.Pool;
   let db: ReturnType<typeof createDb>;
   let server: Server;
@@ -31,17 +39,19 @@ describe('production access-token authentication and RBAC', () => {
   const previous = {
     nodeEnv: process.env.NODE_ENV,
     demoAuth: process.env.DEMO_AUTH_ENABLED,
-    issuer: process.env.AUTH_JWT_ISSUER,
-    audience: process.env.AUTH_JWT_AUDIENCE,
-    publicKey: process.env.AUTH_JWT_PUBLIC_KEY_BASE64,
+    issuer: process.env.CLERK_ISSUER,
+    authorizedParties: process.env.CLERK_AUTHORIZED_PARTIES,
+    jwtKey: process.env.CLERK_JWT_KEY,
+    secretKey: process.env.CLERK_SECRET_KEY,
   };
 
   beforeAll(async () => {
     process.env.NODE_ENV = 'test';
     process.env.DEMO_AUTH_ENABLED = 'true';
-    process.env.AUTH_JWT_ISSUER = issuer;
-    process.env.AUTH_JWT_AUDIENCE = audience;
-    process.env.AUTH_JWT_PUBLIC_KEY_BASE64 = publicKeyBase64;
+    process.env.CLERK_ISSUER = issuer;
+    process.env.CLERK_AUTHORIZED_PARTIES = authorizedParty;
+    process.env.CLERK_JWT_KEY = signingKeys.publicKey;
+    process.env.CLERK_SECRET_KEY = 'sk_test_auth_test_key';
     pool = newPool();
     db = createDb(databaseUrl());
     server = createApp(db).listen(0);
@@ -65,12 +75,14 @@ describe('production access-token authentication and RBAC', () => {
     else process.env.NODE_ENV = previous.nodeEnv;
     if (previous.demoAuth === undefined) delete process.env.DEMO_AUTH_ENABLED;
     else process.env.DEMO_AUTH_ENABLED = previous.demoAuth;
-    if (previous.issuer === undefined) delete process.env.AUTH_JWT_ISSUER;
-    else process.env.AUTH_JWT_ISSUER = previous.issuer;
-    if (previous.audience === undefined) delete process.env.AUTH_JWT_AUDIENCE;
-    else process.env.AUTH_JWT_AUDIENCE = previous.audience;
-    if (previous.publicKey === undefined) delete process.env.AUTH_JWT_PUBLIC_KEY_BASE64;
-    else process.env.AUTH_JWT_PUBLIC_KEY_BASE64 = previous.publicKey;
+    if (previous.issuer === undefined) delete process.env.CLERK_ISSUER;
+    else process.env.CLERK_ISSUER = previous.issuer;
+    if (previous.authorizedParties === undefined) delete process.env.CLERK_AUTHORIZED_PARTIES;
+    else process.env.CLERK_AUTHORIZED_PARTIES = previous.authorizedParties;
+    if (previous.jwtKey === undefined) delete process.env.CLERK_JWT_KEY;
+    else process.env.CLERK_JWT_KEY = previous.jwtKey;
+    if (previous.secretKey === undefined) delete process.env.CLERK_SECRET_KEY;
+    else process.env.CLERK_SECRET_KEY = previous.secretKey;
   });
 
   function token(
@@ -79,12 +91,19 @@ describe('production access-token authentication and RBAC', () => {
     privateKey = signingKeys.privateKey,
   ): string {
     const now = Math.floor(Date.now() / 1000);
-    const header = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT' })).toString('base64url');
+    const header = Buffer.from(JSON.stringify({
+      alg: 'RS256',
+      typ: 'JWT',
+      kid: 'marketsphere-test-signing-key',
+      cat: 'cl_B7d4PD111AAA',
+    })).toString('base64url');
     const payload = Buffer.from(JSON.stringify({
       iss: issuer,
-      aud: audience,
       sub: subject,
+      sid: 'sess_2Ro7e2IxrffdqBboq8KfB6eGbIy',
+      azp: authorizedParty,
       iat: now,
+      nbf: now - 5,
       exp: now + 300,
       ...overrides,
     })).toString('base64url');
@@ -95,11 +114,11 @@ describe('production access-token authentication and RBAC', () => {
   it('uses the database role, not role or party claims supplied by the token', async () => {
     const fixture = await seedBasics(pool, 2);
     await pool.query(
-      "INSERT INTO auth_identities(subject, role, customer_id) VALUES ('provider|customer-1', 'customer', $1)",
+      "INSERT INTO auth_identities(subject, role, customer_id) VALUES ('user_2RfWKJREkjKbHZy0Wqa5qrHeAnb', 'customer', $1)",
       [fixture.customerId],
     );
 
-    const bearer = token('provider|customer-1', {
+    const bearer = token('user_2RfWKJREkjKbHZy0Wqa5qrHeAnb', {
       role: 'platform_admin',
       customerId: fixture.customerId,
       sellerId: fixture.sellerId,
@@ -110,11 +129,11 @@ describe('production access-token authentication and RBAC', () => {
     });
     expect(identityResponse.status).toBe(200);
     expect((await identityResponse.json()).data).toMatchObject({
-      subject: 'provider|customer-1',
+      subject: 'user_2RfWKJREkjKbHZy0Wqa5qrHeAnb',
       role: 'customer',
       customerId: fixture.customerId,
       sellerId: null,
-      authMethod: 'jwt',
+      authMethod: 'clerk',
     });
 
     const customerRoute = await fetch(baseUrl + '/api/v1/cart', {
@@ -129,7 +148,7 @@ describe('production access-token authentication and RBAC', () => {
     expect((await sellerRoute.json()).error.code).toBe('ROLE_FORBIDDEN');
   });
 
-  it('rejects invalid RS256 signatures and expired tokens', async () => {
+  it('rejects invalid Clerk signatures, issuer mismatches, and expired session tokens', async () => {
     const badSignature = token('not-provisioned', {}, wrongKeys.privateKey);
     const badResponse = await fetch(baseUrl + '/api/v1/auth/me', {
       headers: { Authorization: 'Bearer ' + badSignature },
@@ -153,12 +172,12 @@ describe('production access-token authentication and RBAC', () => {
   it('rejects identities that are not provisioned or have been disabled', async () => {
     const fixture = await seedBasics(pool, 1);
     await pool.query(
-      "INSERT INTO auth_identities(subject, role, customer_id, is_active) VALUES ('provider|disabled-customer', 'customer', $1, false)",
+      "INSERT INTO auth_identities(subject, role, customer_id, is_active) VALUES ('user_8RfWKJREkjKbHZy0Wqa5qrHeAnb', 'customer', $1, false)",
       [fixture.customerId],
     );
 
     const response = await fetch(baseUrl + '/api/v1/auth/me', {
-      headers: { Authorization: 'Bearer ' + token('provider|disabled-customer') },
+      headers: { Authorization: 'Bearer ' + token('user_8RfWKJREkjKbHZy0Wqa5qrHeAnb') },
     });
     expect(response.status).toBe(401);
   });
@@ -176,29 +195,84 @@ describe('production access-token authentication and RBAC', () => {
     }
   });
 
+
+  it('provisions one customer from a verified primary Clerk email and is idempotent', async () => {
+    const clerkUserId = 'user_6RfWKJREkjKbHZy0Wqa5qrHeAnb';
+    const email = 'verified.buyer@example.com';
+    clerkUserMock.mockResolvedValue({
+      id: clerkUserId,
+      firstName: 'Verified',
+      lastName: 'Buyer',
+      primaryEmailAddressId: 'idn_primary',
+      emailAddresses: [{
+        id: 'idn_primary',
+        emailAddress: email,
+        verification: { status: 'verified', strategy: 'email_code' },
+      }],
+    });
+
+    try {
+      const bearer = token(clerkUserId, { role: 'platform_admin', customerId: '999' });
+      const first = await fetch(baseUrl + '/api/v1/auth/bootstrap', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + bearer },
+      });
+      expect(first.status).toBe(200);
+      expect((await first.json()).data).toMatchObject({
+        subject: clerkUserId,
+        role: 'customer',
+        sellerId: null,
+        authMethod: 'clerk',
+      });
+
+      const second = await fetch(baseUrl + '/api/v1/auth/bootstrap', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + bearer },
+      });
+      expect(second.status).toBe(200);
+
+      const customers = await pool.query(
+        "SELECT id, email, full_name FROM customers WHERE lower(email) = lower($1)",
+        [email],
+      );
+      expect(customers.rowCount).toBe(1);
+      expect(customers.rows[0]).toMatchObject({ email, full_name: 'Verified Buyer' });
+
+      const identities = await pool.query(
+        "SELECT role, customer_id FROM auth_identities WHERE subject = $1",
+        [clerkUserId],
+      );
+      expect(identities.rowCount).toBe(1);
+      expect(identities.rows[0].role).toBe('customer');
+      expect(identities.rows[0].customer_id).toBe(customers.rows[0].id);
+    } finally {
+      clerkUserMock.mockReset();
+    }
+  });
+
   it('requires an active seller mapping and prevents staff roles using seller routes', async () => {
     const fixture = await seedBasics(pool, 1);
     await pool.query(
-      "INSERT INTO auth_identities(subject, role, seller_id) VALUES ('provider|seller-1', 'seller', $1)",
+      "INSERT INTO auth_identities(subject, role, seller_id) VALUES ('user_9RfWKJREkjKbHZy0Wqa5qrHeAnb', 'seller', $1)",
       [fixture.sellerId],
     );
     await pool.query(
-      "INSERT INTO auth_identities(subject, role) VALUES ('provider|support-1', 'support_agent')",
+      "INSERT INTO auth_identities(subject, role) VALUES ('user_7RfWKJREkjKbHZy0Wqa5qrHeAnb', 'support_agent')",
     );
 
     const sellerResponse = await fetch(baseUrl + '/api/v1/seller/products', {
-      headers: { Authorization: 'Bearer ' + token('provider|seller-1') },
+      headers: { Authorization: 'Bearer ' + token('user_9RfWKJREkjKbHZy0Wqa5qrHeAnb') },
     });
     expect(sellerResponse.status).toBe(200);
 
     const staffResponse = await fetch(baseUrl + '/api/v1/seller/products', {
-      headers: { Authorization: 'Bearer ' + token('provider|support-1') },
+      headers: { Authorization: 'Bearer ' + token('user_7RfWKJREkjKbHZy0Wqa5qrHeAnb') },
     });
     expect(staffResponse.status).toBe(403);
     expect((await staffResponse.json()).error.code).toBe('ROLE_FORBIDDEN');
 
     const staffCustomerRoute = await fetch(baseUrl + '/api/v1/cart', {
-      headers: { Authorization: 'Bearer ' + token('provider|support-1') },
+      headers: { Authorization: 'Bearer ' + token('user_7RfWKJREkjKbHZy0Wqa5qrHeAnb') },
     });
     expect(staffCustomerRoute.status).toBe(403);
   });
