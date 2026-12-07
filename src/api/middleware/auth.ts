@@ -68,7 +68,15 @@ async function verifyClerkSessionToken(token: string): Promise<ClerkSessionClaim
       iat: claims.iat,
       ...(typeof claims.azp === 'string' ? { azp: claims.azp } : {}),
     };
-  } catch {
+  } catch (error) {
+    if (process.env.NODE_ENV === 'test') {
+      const detail = error as { message?: unknown; reason?: unknown; errors?: Array<{ code?: unknown }> };
+      console.error('Clerk session verification test failure', {
+        message: typeof detail.message === 'string' ? detail.message : 'unknown',
+        reason: typeof detail.reason === 'string' ? detail.reason : undefined,
+        codes: detail.errors?.map((entry) => entry.code).filter((code): code is string => typeof code === 'string'),
+      });
+    }
     return null;
   }
 }
