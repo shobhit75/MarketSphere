@@ -19,7 +19,7 @@ export function requireSeller(db: Kysely<Database>): RequestHandler {
     }
 
     const sellerId = req.header('x-demo-seller-id');
-    if (!sellerId || !/^[1-9]\d{0,18}$/.test(sellerId)) {
+    if (!sellerId || !/^[1-9]\d{0,18}$/.test(sellerId) || BigInt(sellerId) > 9_223_372_036_854_775_807n) {
       res.status(401).json({
         error: {
           code: 'UNAUTHENTICATED',
