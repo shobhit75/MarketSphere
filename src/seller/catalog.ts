@@ -89,8 +89,8 @@ function parseAttributes(value: unknown): Record<string, string | number | boole
 }
 
 function parseMoney(value: unknown): string {
-  if (typeof value !== 'string' && typeof value !== 'number') {
-    throw new InvalidRequestError('priceMinor must be an integer amount in the smallest currency unit');
+  if (typeof value !== 'string' && (typeof value !== 'number' || !Number.isSafeInteger(value))) {
+    throw new InvalidRequestError('priceMinor must be a safe integer or an integer string in the smallest currency unit');
   }
   const amount = String(value);
   if (!/^(0|[1-9]\d{0,17})$/.test(amount)) {
@@ -163,7 +163,7 @@ function parseReceipt(input: unknown): { warehouseId: string; quantity: number; 
   if (!Number.isSafeInteger(body.quantity) || Number(body.quantity) < 1 || Number(body.quantity) > 100_000) {
     throw new InvalidRequestError('quantity must be a whole number between 1 and 100000');
   }
-  return { warehouseId, quantity: Number(body.quantity), idempotencyKey: '' };
+  return { warehouseId, quantity: Number(body.quantity) };
 }
 
 async function productRows(db: DbExecutor, sellerId: string, productId?: string) {
@@ -362,7 +362,7 @@ export async function addSellerSku(
   if (!product) throw new SellerResourceNotFoundError();
 
   try {
-    await insertSku(db as Transaction<Database>, sellerId, productId, parsed);
+    await db.transaction().execute((trx) => insertSku(trx, sellerId, productId, parsed));
   } catch (error) {
     mapSkuUniqueError(error);
   }
