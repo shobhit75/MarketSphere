@@ -197,6 +197,7 @@ body:has(.login-screen) .main-shell {
   color: #fff;
 }
 .login-header-row {
+  margin-bottom: 18px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -235,8 +236,8 @@ body:has(.login-screen) .main-shell {
   flex: 1;
   align-content: start;
   display: grid;
-  gap: 18px;
-  padding: 22px 16px;
+  gap: 10px;
+  padding: 14px 16px;
   border-top: 1px solid #dce4ee;
   background: #fff;
 }
@@ -253,7 +254,7 @@ body:has(.login-screen) .main-shell {
 .login-panel h2 {
   margin: 0;
   color: #162033;
-  font-size: 19px;
+  font-size: 16px;
 }
 .login-panel-heading p {
   margin: 0;
@@ -290,20 +291,20 @@ body:has(.login-screen) .main-shell {
   outline: 2px solid #0f6bff;
   outline-offset: 1px;
 }
-.login-send-button {
+.login-action-button {
   min-height: 42px;
   padding: 0 13px;
-  border: 0;
+  border: 1px solid #c9d4e2;
   border-radius: 9px;
-  background: #0f6bff;
-  color: #fff;
+  background: #fff;
+  color: #132238;
   font-size: 13px;
   font-weight: 800;
   white-space: nowrap;
   cursor: pointer;
 }
-.login-send-button:hover {
-  background: #0b4fc2;
+.login-action-button:hover {
+  background: #f2f5f9;
 }
 .login-locked-note {
   margin: 0;
@@ -353,4 +354,20 @@ body:has(.login-screen) .main-shell {
     border-radius: 0;
     box-shadow: none;
   }
+}
+
+.login-otp-hint {
+  margin: -4px 0 0;
+  color: #0f6bff;
+  font-size: 12px;
+  font-weight: 800;
+}
+.login-form {
+  display: grid;
+  gap: 10px;
+}
+.login-action-button:disabled {
+  color: #8a95a5;
+  background: #f2f5f9;
+  cursor: not-allowed;
 }
