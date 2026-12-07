@@ -20,9 +20,8 @@ const wrongKeys = generateKeyPairSync('rsa', {
   publicKeyEncoding: { type: 'spki', format: 'pem' },
   privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
 });
-const publicKeyBase64 = Buffer.from(signingKeys.publicKey, 'utf8').toString('base64');
 
-describe('production access-token authentication and RBAC', () => {
+describe('Clerk session authentication and RBAC', () => {
   let pool: pg.Pool;
   let db: ReturnType<typeof createDb>;
   let server: Server;
@@ -119,7 +118,7 @@ describe('production access-token authentication and RBAC', () => {
       role: 'customer',
       customerId: fixture.customerId,
       sellerId: null,
-      authMethod: 'jwt',
+      authMethod: 'clerk',
     });
 
     const customerRoute = await fetch(baseUrl + '/api/v1/cart', {
@@ -134,7 +133,7 @@ describe('production access-token authentication and RBAC', () => {
     expect((await sellerRoute.json()).error.code).toBe('ROLE_FORBIDDEN');
   });
 
-  it('rejects invalid RS256 signatures and expired tokens', async () => {
+  it('rejects invalid Clerk signatures, issuer mismatches, and expired session tokens', async () => {
     const badSignature = token('not-provisioned', {}, wrongKeys.privateKey);
     const badResponse = await fetch(baseUrl + '/api/v1/auth/me', {
       headers: { Authorization: 'Bearer ' + badSignature },
