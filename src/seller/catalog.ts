@@ -153,7 +153,9 @@ function parseProductPatch(input: unknown): {
 
 function parsePositiveId(value: string | number, label: string): string {
   const id = String(value);
-  if (!/^[1-9]\d{0,18}$/.test(id)) throw new InvalidRequestError(label + ' must be a positive database ID');
+  if (!/^[1-9]\d{0,18}$/.test(id) || BigInt(id) > 9_223_372_036_854_775_807n) {
+    throw new InvalidRequestError(label + ' must be a positive database ID');
+  }
   return id;
 }
 
