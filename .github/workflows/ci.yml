@@ -85,6 +85,14 @@ jobs:
         run: docker compose config --quiet
       - name: Build and start all services
         run: docker compose up --build --wait
+      - name: Diagnose Compose startup failures
+        if: failure()
+        run: |
+          docker compose ps --all
+          docker compose logs --no-color --tail=200 web api worker processing db redis migrate || true
+          docker inspect marketsphere-web-1 --format '{{json .State.Health}}' || true
+          curl -sS -D - http://localhost:3000/ -o /tmp/marketsphere-web-response.html || true
+          head -c 4000 /tmp/marketsphere-web-response.html || true
       - name: Smoke test service endpoints
         run: |
           curl --fail http://localhost:3000/
