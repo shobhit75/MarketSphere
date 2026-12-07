@@ -5,12 +5,23 @@ import { useState, type FormEvent } from "react";
 
 export default function LoginPage() {
   const [email, setEmail] = useState("");
-  const [feedback, setFeedback] = useState("");
+  const [otp, setOtp] = useState("");
+  const [otpRequested, setOtpRequested] = useState(false);
+  const [status, setStatus] = useState("Verify your email to continue");
 
   function handleSendOtp(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setFeedback(
-      "Email OTP delivery is not connected to MarketSphere yet. No code was sent.",
+    setOtp("");
+    setOtpRequested(true);
+    setStatus(
+      "OTP delivery is not connected to MarketSphere yet. No code was sent.",
+    );
+  }
+
+  function handleVerifyOtp(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setStatus(
+      "OTP verification is not connected to MarketSphere yet. You have not been signed in.",
     );
   }
 
@@ -27,48 +38,64 @@ export default function LoginPage() {
           </div>
         </header>
 
-        <div className="login-status" role="status">
-          Verify your email to continue
+        <div className="login-status" role="status" aria-live="polite">
+          {status}
         </div>
 
         <section className="login-panel" aria-labelledby="login-title">
-          <div className="login-panel-heading">
-            <span className="login-overline">MARKETSPHERE ACCOUNT</span>
-            <h2 id="login-title">Email verification</h2>
-            <p>Enter your email address to continue to the marketplace.</p>
-          </div>
+          <h2 id="login-title">Email verification</h2>
 
           <form className="login-form" onSubmit={handleSendOtp}>
-            <label htmlFor="login-email">Email address</label>
             <div className="login-input-row">
               <input
                 id="login-email"
                 type="email"
                 autoComplete="email"
                 inputMode="email"
-                placeholder="you@example.com"
+                aria-label="Email address"
+                placeholder="Email address"
                 value={email}
                 onChange={(event) => {
                   setEmail(event.target.value);
-                  setFeedback("");
+                  setOtp("");
+                  setOtpRequested(false);
+                  setStatus("Verify your email to continue");
                 }}
                 required
               />
-              <button type="submit" className="login-send-button">
+              <button type="submit" className="login-action-button">
                 Send OTP
               </button>
             </div>
           </form>
 
-          <p className="login-locked-note">
-            The marketplace opens after your email has been verified.
-          </p>
-
-          {feedback && (
-            <p className="login-feedback" role="status">
-              {feedback}
-            </p>
+          {otpRequested && (
+            <form className="login-form" onSubmit={handleVerifyOtp}>
+              <div className="login-input-row">
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  aria-label="Email OTP"
+                  placeholder="Email OTP"
+                  maxLength={8}
+                  value={otp}
+                  onChange={(event) => setOtp(event.target.value.replace(/\D/g, ""))}
+                  required
+                />
+                <button type="submit" className="login-action-button">
+                  Verify
+                </button>
+              </div>
+              <p className="login-otp-hint">
+                Enter the code sent to your email.
+              </p>
+            </form>
           )}
+
+          <p className="login-locked-note">
+            The shop opens only after email OTP verification.
+          </p>
         </section>
 
         <footer className="login-footer">
