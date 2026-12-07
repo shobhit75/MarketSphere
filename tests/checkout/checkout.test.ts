@@ -46,7 +46,7 @@ describe('checkout transaction', () => {
     const result = await checkoutCart(db, {
       customerId: fixture.customerId,
       cartId,
-      idempotencyKey: 'checkout-success-001',
+      idempotencyKey: 'x'.repeat(200),
     });
 
     expect(result.replayed).toBe(false);
