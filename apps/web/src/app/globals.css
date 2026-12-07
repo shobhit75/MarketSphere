@@ -371,3 +371,53 @@ body:has(.login-screen) .main-shell {
   background: #f2f5f9;
   cursor: not-allowed;
 }
+
+
+.login-mode-toggle {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid #dce4ee;
+  border-radius: 9px;
+  background: #f7f9fc;
+}
+.login-mode-toggle button {
+  min-height: 34px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #536174;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.login-mode-toggle button.active {
+  background: #fff;
+  color: #132238;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, .12);
+}
+.login-mode-toggle button:disabled {
+  cursor: not-allowed;
+  opacity: .55;
+}
+.login-resend-button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #0f6bff;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.login-panel-copy {
+  margin: 0;
+  color: #667085;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.login-action-button:disabled {
+  opacity: .55;
+  cursor: not-allowed;
+}
