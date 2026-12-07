@@ -14,7 +14,7 @@ import {
 } from '../../src/seller/catalog.js';
 import { IdempotencyConflictError } from '../../src/inventory/reservations.js';
 import { databaseUrl } from '../env.js';
-import { makeCustomer, newPool, resetDatabase, seedBasics } from '../helpers.js';
+import { newPool, resetDatabase, seedBasics } from '../helpers.js';
 
 describe('seller catalog and stock receipts', () => {
   let pool: pg.Pool;
