@@ -6,7 +6,7 @@ on:
   pull_request:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   database:
@@ -29,6 +29,8 @@ jobs:
       DATABASE_URL: postgresql://postgres:ci@localhost:5432/marketsphere_test
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.ref || github.ref_name }}
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -43,6 +45,18 @@ jobs:
           name: regenerated-package-lock
           path: package-lock.json
           if-no-files-found: error
+      - name: Commit refreshed lockfile to this repository's PR branch
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GITHUB_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package-lock.json
+          if ! git diff --cached --quiet; then
+            git commit -m "build: synchronize npm workspace lockfile"
+            git push origin "HEAD:${GITHUB_HEAD_REF}"
+          fi
       - name: Verify clean install
         run: npm ci --no-audit --no-fund
       - name: Type check backend
