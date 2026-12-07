@@ -185,13 +185,18 @@ export function ClerkLoginForm() {
     }
   }
 
-  function resetEmail() {
+  function resetVerification() {
     signIn?.reset();
     signUp?.reset();
     setCode("");
     setCodeRequested(false);
     setSecondFactor(false);
     setStatus("Verify your email to continue");
+  }
+
+  function changeEmail() {
+    resetVerification();
+    setEmail("");
   }
 
   const canSubmit = authLoaded && !busy && email.trim().length > 0;
@@ -228,11 +233,11 @@ export function ClerkLoginForm() {
                 value={email}
                 onChange={(event) => {
                   setEmail(event.target.value);
-                  resetEmail();
+                  resetVerification();
                 }}
                 required
               />
-              <button type="submit" className="login-action-button" disabled={!canSubmit}>
+              <button type="submit" className="login-action-button" disabled={!canSubmit || codeRequested}>
                 {busy ? "Please wait…" : "Send OTP"}
               </button>
             </div>
