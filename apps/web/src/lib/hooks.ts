@@ -1,0 +1,43 @@
+"use client";
+
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api, type ProductQuery } from "./api";
+
+export const useProducts = (query: ProductQuery) =>
+  useQuery({ queryKey: ["products", query], queryFn: () => api.products(query) });
+
+export const useCategories = () =>
+  useQuery({ queryKey: ["categories"], queryFn: api.categories, staleTime: 60_000 });
+
+export const useProduct = (id: string) =>
+  useQuery({ queryKey: ["product", id], queryFn: () => api.product(id) });
+
+export const useCart = () =>
+  useQuery({ queryKey: ["cart"], queryFn: api.cart });
+
+export const useOrders = () =>
+  useQuery({ queryKey: ["orders"], queryFn: api.orders });
+
+export const useOrder = (id: string) =>
+  useQuery({ queryKey: ["order", id], queryFn: () => api.order(id) });
+
+export const useSellerProducts = () =>
+  useQuery({ queryKey: ["seller-products"], queryFn: api.sellerProducts, retry: false });
+
+export const useSellerWarehouses = () =>
+  useQuery({ queryKey: ["seller-warehouses"], queryFn: api.warehouses, retry: false });
+
+export function useCartMutations() {
+  const qc = useQueryClient();
+  const invalidate = async () => {
+    await Promise.all([
+      qc.invalidateQueries({ queryKey: ["cart"] }),
+      qc.invalidateQueries({ queryKey: ["products"] }),
+    ]);
+  };
+  return {
+    add: useMutation({ mutationFn: (value: { skuId: string; quantity: number }) => api.addToCart(value.skuId, value.quantity), onSuccess: invalidate }),
+    setQuantity: useMutation({ mutationFn: (value: { skuId: string; quantity: number }) => api.setCartQuantity(value.skuId, value.quantity), onSuccess: invalidate }),
+    remove: useMutation({ mutationFn: (skuId: string) => api.removeFromCart(skuId), onSuccess: invalidate }),
+  };
+}

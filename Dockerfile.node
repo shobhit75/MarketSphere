@@ -1,0 +1,19 @@
+FROM node:24-alpine
+
+WORKDIR /app
+
+# Copy workspace manifests first to make dependency installation cacheable.
+COPY package.json package-lock.json* ./
+COPY apps/web/package.json ./apps/web/package.json
+COPY packages/contracts/package.json ./packages/contracts/package.json
+
+# npm install reconciles the existing lockfile with the new workspace manifests.
+# Commit the refreshed package-lock.json after the first local install.
+RUN npm install --no-audit --no-fund
+
+COPY . .
+
+ENV NODE_ENV=production
+EXPOSE 4000
+
+CMD ["npm", "run", "start:api"]

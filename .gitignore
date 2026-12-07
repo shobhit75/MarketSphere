@@ -1,6 +1,17 @@
 .env
+.env.*
+!.env.example
 *.log
 node_modules/
+**/node_modules/
+dist/
+coverage/
+test-results/
+.next/
+out/
+.turbo/
 __pycache__/
+*.py[cod]
 .venv/
+.pytest_cache/
 .DS_Store

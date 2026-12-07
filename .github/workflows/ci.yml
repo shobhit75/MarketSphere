@@ -1,0 +1,95 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  database:
+    name: Migrations and database tests
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: marketsphere_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:ci@localhost:5432/marketsphere_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      # npm install refreshes the workspace lockfile on this scaffold branch.
+      # After the refreshed lockfile is committed, switch this step to npm ci.
+      - run: npm install --no-audit --no-fund
+      - name: Type check backend
+        run: npm run typecheck
+      - name: Type check web workspace
+        run: npm run typecheck:web
+      - name: Apply migrations to a clean database
+        run: npm run migrate:up
+      - name: Run database tests
+        run: npx vitest run --reporter=verbose --reporter=junit --outputFile.junit=test-results/junit.xml
+      - name: Migration round trip
+        run: |
+          npm run migrate:down:all
+          npm run migrate:up
+      - name: Seed sample data
+        run: npm run seed
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: test-results/
+
+  processing:
+    name: FastAPI service tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: services/processing/requirements.txt
+      - name: Install Python dependencies
+        working-directory: services/processing
+        run: python -m pip install -r requirements.txt
+      - name: Test processing service
+        working-directory: services/processing
+        run: python -m pytest -q
+
+  compose:
+    name: Docker Compose build and smoke test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure local-only environment
+        run: cp .env.example .env
+      - name: Validate Compose configuration
+        run: docker compose config --quiet
+      - name: Build and start all services
+        run: docker compose up --build --wait
+      - name: Smoke test service endpoints
+        run: |
+          curl --fail http://localhost:3000/
+          curl --fail http://localhost:4000/api/v1/health/ready
+          curl --fail http://localhost:8000/health/ready
+      - name: Stop Compose services
+        if: always()
+        run: docker compose down -v --remove-orphans
