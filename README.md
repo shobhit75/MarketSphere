@@ -26,6 +26,7 @@ Multi-vendor commerce, inventory and order platform for the Orion LMS Project 04
 
 - PostgreSQL is the system of record. Numbered SQL migrations managed by node-pg-migrate are authoritative; Kysely is the typed query layer.
 - Express owns customers, sellers, catalog, stock, carts, orders, payments, refunds and settlement records.
+- Protected API routes verify RS256 bearer tokens and resolve roles from the PostgreSQL auth_identities allow-list; token-supplied role and party-ID claims are never trusted.
 - FastAPI is a bounded computation service and does not write authoritative commerce records.
 - Redis backs BullMQ jobs and non-authoritative caching/scheduling.
 - The web UI uses TanStack Query and calls Express endpoints. It does not host a parallel mock API or authoritative business state.
@@ -68,6 +69,9 @@ Seeded local development identities:
 The web UI lets you choose customer or seller mode and change the demo record ID. These headers are enabled only when `NODE_ENV` is not `production` and `DEMO_AUTH_ENABLED=true`. They are not authentication. Production routes return 401 until JWT/session identity and RBAC are implemented. Do not expose the development Compose environment to the public internet.
 
 ## API slices currently available
+
+Authentication:
+- GET /api/v1/auth/me (validates a bearer token or, for local development only, the demo identity header)
 
 Customer:
 - `GET /api/v1/catalog/products`
@@ -115,7 +119,7 @@ The PostgreSQL test suite covers checkout, seller ownership/receipts, reservatio
 
 ## Explicit limitations
 
-- Customer/seller demo identity headers are development-only; production authentication and RBAC are not implemented.
+- Customer/seller demo identity headers are development-only and are rejected in production. Production API authentication now verifies RS256 access tokens and maps the verified sub to an active, database-provisioned role. The external identity-provider login/token-issuance flow and back-office APIs for support, operations, finance and platform administration are not implemented.
 - The local HMAC-signed charge/refund simulator does not connect to a real provider and does not move money. Successful sandbox charges append commission accruals; successful sandbox refunds append reversals and mark received returns refunded. Real PSP integration, credentials, failed-refund retry/reconciliation and payment credential handling remain unimplemented.
 - Checkout creates a pending order and a 15-minute inventory reservation. The worker releases expired holds every 30 seconds. A successful sandbox payment commits the reservation. Shipping address capture remains unimplemented.
 - Seller stock receipt adds inventory and appends a stock ledger event; stock adjustment/decrease and warehouse assignment workflows are not implemented.
