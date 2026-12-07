@@ -53,15 +53,7 @@ async function verifyClerkSessionToken(token: string): Promise<ClerkSessionClaim
       authorizedParties: parties,
       clockSkewInMs: 60_000,
     });
-    if (verification.errors || !verification.data) {
-      if (process.env.NODE_ENV === 'test') {
-        console.error('Clerk session verification test failure', {
-          message: verification.errors?.[0]?.message ?? 'No verified token payload',
-          reason: (verification.errors?.[0] as { reason?: string } | undefined)?.reason,
-        });
-      }
-      return null;
-    }
+    if (verification.errors || !verification.data) return null;
 
     const claims = verification.data;
     if (
