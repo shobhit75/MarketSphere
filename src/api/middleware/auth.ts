@@ -1,6 +1,7 @@
-import { createPublicKey, verify as verifySignature, type KeyObject } from 'node:crypto';
+import { createClerkClient, verifyToken } from '@clerk/backend';
 import type { RequestHandler } from 'express';
 import type { Kysely } from 'kysely';
+import { sql } from 'kysely';
 import type { Database, AuthRole } from '../../database/types.js';
 
 export interface AuthenticatedPrincipal {
@@ -8,120 +9,70 @@ export interface AuthenticatedPrincipal {
   role: AuthRole;
   customerId: string | null;
   sellerId: string | null;
-  authMethod: 'jwt' | 'demo';
+  authMethod: 'clerk' | 'demo';
 }
 
-interface JwtClaims {
+interface ClerkSessionClaims {
   sub: string;
   iss: string;
-  aud: string | string[];
   exp: number;
   iat: number;
-  nbf?: number;
+  azp?: string;
 }
 
-const CLOCK_SKEW_SECONDS = 60;
-const MAX_TOKEN_TTL_SECONDS = 60 * 60;
-
-function publicKeyFromEnvironment(): KeyObject | null {
-  const encoded = process.env.AUTH_JWT_PUBLIC_KEY_BASE64?.trim();
-  if (!encoded) return null;
-
-  const pem = Buffer.from(encoded, 'base64').toString('utf8').trim();
-  if (!pem.startsWith('-----BEGIN PUBLIC KEY-----')) {
-    throw new Error('AUTH_JWT_PUBLIC_KEY_BASE64 must contain a base64-encoded PEM SubjectPublicKeyInfo key');
-  }
-
-  const key = createPublicKey(pem);
-  if (key.asymmetricKeyType !== 'rsa' || (key.asymmetricKeyDetails?.modulusLength ?? 0) < 2048) {
-    throw new Error('AUTH_JWT_PUBLIC_KEY_BASE64 must contain an RSA public key of at least 2048 bits');
-  }
-  return key;
+function authorizedParties(): string[] {
+  return (process.env.CLERK_AUTHORIZED_PARTIES ?? process.env.FRONTEND_ORIGIN ?? '')
+    .split(',')
+    .map((value) => value.trim())
+    .filter(Boolean);
 }
 
 export function assertAuthenticationConfiguration(): void {
-  if (!process.env.AUTH_JWT_ISSUER?.trim()) {
-    throw new Error('AUTH_JWT_ISSUER is required when NODE_ENV=production');
+  if (!process.env.CLERK_SECRET_KEY?.trim()) {
+    throw new Error('CLERK_SECRET_KEY is required when NODE_ENV=production');
   }
-  if (!process.env.AUTH_JWT_AUDIENCE?.trim()) {
-    throw new Error('AUTH_JWT_AUDIENCE is required when NODE_ENV=production');
+  if (!process.env.CLERK_ISSUER?.trim()) {
+    throw new Error('CLERK_ISSUER is required when NODE_ENV=production');
   }
-  if (!publicKeyFromEnvironment()) {
-    throw new Error('AUTH_JWT_PUBLIC_KEY_BASE64 is required when NODE_ENV=production');
+  if (authorizedParties().length === 0) {
+    throw new Error('CLERK_AUTHORIZED_PARTIES must contain at least one trusted frontend origin');
   }
 }
 
-function decodeJsonSegment(segment: string): Record<string, unknown> | null {
-  if (!/^[A-Za-z0-9_-]+$/.test(segment)) return null;
+async function verifyClerkSessionToken(token: string): Promise<ClerkSessionClaims | null> {
+  const secretKey = process.env.CLERK_SECRET_KEY?.trim();
+  const issuer = process.env.CLERK_ISSUER?.trim();
+  const parties = authorizedParties();
+  if (!secretKey || !issuer || parties.length === 0) return null;
+
   try {
-    const decoded: unknown = JSON.parse(Buffer.from(segment, 'base64url').toString('utf8'));
-    if (!decoded || typeof decoded !== 'object' || Array.isArray(decoded)) return null;
-    return decoded as Record<string, unknown>;
+    const claims = await verifyToken(token, {
+      secretKey,
+      issuer,
+      authorizedParties: parties,
+      clockSkewInMs: 60_000,
+    });
+    if (
+      typeof claims.sub !== 'string' || !claims.sub.trim() || claims.sub.length > 255
+      || typeof claims.iss !== 'string'
+      || typeof claims.exp !== 'number' || !Number.isSafeInteger(claims.exp)
+      || typeof claims.iat !== 'number' || !Number.isSafeInteger(claims.iat)
+    ) {
+      return null;
+    }
+    return {
+      sub: claims.sub,
+      iss: claims.iss,
+      exp: claims.exp,
+      iat: claims.iat,
+      ...(typeof claims.azp === 'string' ? { azp: claims.azp } : {}),
+    };
   } catch {
     return null;
   }
 }
 
-function verifyAccessToken(token: string): JwtClaims | null {
-  const parts = token.split('.');
-  if (parts.length !== 3) return null;
-
-  const [encodedHeader, encodedPayload, encodedSignature] = parts as [string, string, string];
-  const header = decodeJsonSegment(encodedHeader);
-  const payload = decodeJsonSegment(encodedPayload);
-  if (!header || !payload || header.alg !== 'RS256' || (header.typ !== undefined && header.typ !== 'JWT') || header.crit !== undefined || header.b64 === false) {
-    return null;
-  }
-  if (!/^[A-Za-z0-9_-]+$/.test(encodedSignature)) return null;
-
-  const issuer = process.env.AUTH_JWT_ISSUER?.trim();
-  const audience = process.env.AUTH_JWT_AUDIENCE?.trim();
-  const key = publicKeyFromEnvironment();
-  if (!issuer || !audience || !key) return null;
-
-  const signingInput = encodedHeader + '.' + encodedPayload;
-  const signature = Buffer.from(encodedSignature, 'base64url');
-  const signatureValid = verifySignature(
-    'RSA-SHA256',
-    Buffer.from(signingInput, 'utf8'),
-    key,
-    signature,
-  );
-  if (!signatureValid) return null;
-
-  const now = Math.floor(Date.now() / 1000);
-  const sub = payload.sub;
-  const aud = payload.aud;
-  const exp = payload.exp;
-  const iat = payload.iat;
-  const nbf = payload.nbf;
-
-  if (
-    typeof sub !== 'string' || !sub.trim() || sub.length > 255
-    || payload.iss !== issuer
-    || !(aud === audience || (Array.isArray(aud) && aud.includes(audience)))
-    || typeof exp !== 'number' || !Number.isSafeInteger(exp)
-    || typeof iat !== 'number' || !Number.isSafeInteger(iat)
-    || exp <= now - CLOCK_SKEW_SECONDS
-    || iat > now + CLOCK_SKEW_SECONDS
-    || exp <= iat
-    || exp - iat > MAX_TOKEN_TTL_SECONDS
-    || (nbf !== undefined && (typeof nbf !== 'number' || !Number.isSafeInteger(nbf) || nbf > now + CLOCK_SKEW_SECONDS))
-  ) {
-    return null;
-  }
-
-  return {
-    sub,
-    iss: issuer,
-    aud: aud as string | string[],
-    exp,
-    iat,
-    ...(typeof nbf === 'number' ? { nbf } : {}),
-  };
-}
-
-function unauthorized(res: Parameters<RequestHandler>[1], message = 'A valid bearer access token is required.'): void {
+function unauthorized(res: Parameters<RequestHandler>[1], message = 'A valid Clerk session token is required.'): void {
   res.status(401).json({
     error: {
       code: 'UNAUTHENTICATED',
@@ -137,6 +88,39 @@ function setPrincipal(res: Parameters<RequestHandler>[1], principal: Authenticat
   if (principal.sellerId) res.locals.sellerId = principal.sellerId;
 }
 
+async function resolveClerkPrincipal(
+  db: Kysely<Database>,
+  claims: ClerkSessionClaims,
+): Promise<AuthenticatedPrincipal | null> {
+  const identity = await db
+    .selectFrom('auth_identities')
+    .select(['subject', 'role', 'customer_id as customerId', 'seller_id as sellerId', 'is_active as isActive'])
+    .where('subject', '=', claims.sub)
+    .executeTakeFirst();
+
+  if (!identity || !identity.isActive) return null;
+
+  if (identity.role === 'seller') {
+    const seller = await db
+      .selectFrom('sellers')
+      .select(['status'])
+      .where('id', '=', identity.sellerId!)
+      .executeTakeFirst();
+
+    if (!seller || seller.status !== 'active') {
+      throw new Error('SELLER_NOT_ACTIVE');
+    }
+  }
+
+  return {
+    subject: identity.subject,
+    role: identity.role,
+    customerId: identity.customerId,
+    sellerId: identity.sellerId,
+    authMethod: 'clerk',
+  };
+}
+
 export function authenticate(db: Kysely<Database>): RequestHandler {
   return async (req, res, next) => {
     const authorization = req.get('authorization');
@@ -148,37 +132,22 @@ export function authenticate(db: Kysely<Database>): RequestHandler {
         return;
       }
 
-      let claims: JwtClaims | null;
-      try {
-        claims = verifyAccessToken(match[1]!);
-      } catch {
-        claims = null;
-      }
+      const claims = await verifyClerkSessionToken(match[1]!);
       if (!claims) {
-        unauthorized(res, 'The access token is invalid or expired.');
+        unauthorized(res, 'The Clerk session token is invalid, expired, or from an untrusted origin.');
         return;
       }
 
-      const identity = await db
-        .selectFrom('auth_identities')
-        .select(['subject', 'role', 'customer_id as customerId', 'seller_id as sellerId'])
-        .where('subject', '=', claims.sub)
-        .where('is_active', '=', true)
-        .executeTakeFirst();
-
-      if (!identity) {
-        unauthorized(res, 'The authenticated identity is not provisioned or is disabled.');
-        return;
-      }
-
-      if (identity.role === 'seller') {
-        const seller = await db
-          .selectFrom('sellers')
-          .select(['status'])
-          .where('id', '=', identity.sellerId!)
-          .executeTakeFirst();
-
-        if (!seller || seller.status !== 'active') {
+      try {
+        const principal = await resolveClerkPrincipal(db, claims);
+        if (!principal) {
+          unauthorized(res, 'The verified Clerk identity has not been provisioned or is disabled.');
+          return;
+        }
+        setPrincipal(res, principal);
+        next();
+      } catch (error) {
+        if (error instanceof Error && error.message === 'SELLER_NOT_ACTIVE') {
           res.status(403).json({
             error: {
               code: 'SELLER_NOT_ACTIVE',
@@ -188,16 +157,8 @@ export function authenticate(db: Kysely<Database>): RequestHandler {
           });
           return;
         }
+        next(error);
       }
-
-      setPrincipal(res, {
-        subject: identity.subject,
-        role: identity.role,
-        customerId: identity.customerId,
-        sellerId: identity.sellerId,
-        authMethod: 'jwt',
-      });
-      next();
       return;
     }
 
@@ -272,6 +233,182 @@ export function authenticate(db: Kysely<Database>): RequestHandler {
     }
 
     unauthorized(res);
+  };
+}
+
+/**
+ * The first verified Clerk sign-in creates a customer mapping when none exists.
+ * An existing seller or staff identity is preserved; role assignment never comes
+ * from browser input, public metadata, or JWT custom claims.
+ */
+export function bootstrapClerkCustomer(db: Kysely<Database>): RequestHandler {
+  return async (req, res, next) => {
+    const authorization = req.get('authorization');
+    const match = authorization ? /^Bearer ([^\s]+)$/i.exec(authorization) : null;
+    if (!match) {
+      unauthorized(res);
+      return;
+    }
+
+    const claims = await verifyClerkSessionToken(match[1]!);
+    if (!claims) {
+      unauthorized(res, 'The Clerk session token is invalid, expired, or from an untrusted origin.');
+      return;
+    }
+
+    const secretKey = process.env.CLERK_SECRET_KEY?.trim();
+    if (!secretKey) {
+      res.status(503).json({
+        error: {
+          code: 'AUTH_PROVIDER_NOT_CONFIGURED',
+          message: 'Clerk account provisioning is not configured on this API.',
+          requestId: res.locals.requestId,
+        },
+      });
+      return;
+    }
+
+    try {
+      const clerk = createClerkClient({ secretKey });
+      const user = await clerk.users.getUser(claims.sub);
+      const primaryEmail = user.emailAddresses.find(
+        (address) => address.id === user.primaryEmailAddressId,
+      );
+
+      if (!primaryEmail || primaryEmail.verification?.status !== 'verified') {
+        res.status(403).json({
+          error: {
+            code: 'VERIFIED_EMAIL_REQUIRED',
+            message: 'Verify your primary email address with Clerk before entering MarketSphere.',
+            requestId: res.locals.requestId,
+          },
+        });
+        return;
+      }
+
+      const email = primaryEmail.emailAddress.trim().toLowerCase();
+      const fullName = [user.firstName, user.lastName].filter(Boolean).join(' ').trim() || email;
+
+      const principal = await db.transaction().execute(async (trx) => {
+        const existingIdentity = await trx
+          .selectFrom('auth_identities')
+          .select(['subject', 'role', 'customer_id as customerId', 'seller_id as sellerId', 'is_active as isActive'])
+          .where('subject', '=', claims.sub)
+          .executeTakeFirst();
+
+        if (existingIdentity) {
+          if (!existingIdentity.isActive) throw new Error('IDENTITY_DISABLED');
+          return {
+            subject: existingIdentity.subject,
+            role: existingIdentity.role,
+            customerId: existingIdentity.customerId,
+            sellerId: existingIdentity.sellerId,
+            authMethod: 'clerk' as const,
+          };
+        }
+
+        const matchedCustomer = await trx
+          .selectFrom('customers')
+          .select('id')
+          .where(sql<boolean>`lower(email) = ${email}`)
+          .executeTakeFirst();
+
+        let customerId = matchedCustomer?.id ?? null;
+
+        if (customerId) {
+          const existingCustomerMapping = await trx
+            .selectFrom('auth_identities')
+            .select('subject')
+            .where('customer_id', '=', customerId)
+            .executeTakeFirst();
+          if (existingCustomerMapping && existingCustomerMapping.subject !== claims.sub) {
+            throw new Error('CUSTOMER_ALREADY_LINKED');
+          }
+        } else {
+          const insertedCustomer = await trx
+            .insertInto('customers')
+            .values({ email, full_name: fullName })
+            .returning('id')
+            .executeTakeFirstOrThrow();
+          customerId = insertedCustomer.id;
+        }
+
+        await trx
+          .insertInto('auth_identities')
+          .values({
+            subject: claims.sub,
+            role: 'customer',
+            customer_id: customerId,
+            seller_id: null,
+            is_active: true,
+          })
+          .execute();
+
+        return {
+          subject: claims.sub,
+          role: 'customer' as const,
+          customerId,
+          sellerId: null,
+          authMethod: 'clerk' as const,
+        };
+      });
+
+      if (principal.role === 'seller') {
+        const seller = await db
+          .selectFrom('sellers')
+          .select('status')
+          .where('id', '=', principal.sellerId!)
+          .executeTakeFirst();
+        if (!seller || seller.status !== 'active') {
+          res.status(403).json({
+            error: {
+              code: 'SELLER_NOT_ACTIVE',
+              message: 'This seller account is not active.',
+              requestId: res.locals.requestId,
+            },
+          });
+          return;
+        }
+      }
+
+      setPrincipal(res, principal);
+      res.status(200).json({
+        data: {
+          subject: principal.subject,
+          role: principal.role,
+          customerId: principal.customerId,
+          sellerId: principal.sellerId,
+          authMethod: principal.authMethod,
+        },
+      });
+    } catch (error) {
+      if (error instanceof Error && error.message === 'IDENTITY_DISABLED') {
+        unauthorized(res, 'This MarketSphere identity has been disabled. Contact support.');
+        return;
+      }
+      if (error instanceof Error && error.message === 'CUSTOMER_ALREADY_LINKED') {
+        res.status(409).json({
+          error: {
+            code: 'CUSTOMER_IDENTITY_CONFLICT',
+            message: 'This customer record is already linked to another sign-in identity.',
+            requestId: res.locals.requestId,
+          },
+        });
+        return;
+      }
+      const postgresError = error as { code?: string };
+      if (postgresError.code === '23505') {
+        res.status(409).json({
+          error: {
+            code: 'IDENTITY_PROVISIONING_CONFLICT',
+            message: 'This customer identity was linked by another request. Please retry sign-in.',
+            requestId: res.locals.requestId,
+          },
+        });
+        return;
+      }
+      next(error);
+    }
   };
 }
 
