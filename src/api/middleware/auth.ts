@@ -58,6 +58,7 @@ async function verifyClerkSessionToken(token: string): Promise<ClerkSessionClaim
     // releases wrap them in { data, errors }; accept either documented shape.
     let verifiedPayload: unknown = verification;
     if (verification !== null && typeof verification === 'object'
+      && !('sub' in verification)
       && ('data' in verification || 'errors' in verification)) {
       const result = verification as { data?: unknown; errors?: unknown };
       if (result.errors || !result.data) return null;
