@@ -55,21 +55,28 @@ async function verifyClerkSessionToken(token: string): Promise<ClerkSessionClaim
     });
     if (verification.errors || !verification.data) return null;
 
-    const claims = verification.data;
+    // The signature, issuer and authorized party are verified by Clerk above.
+    // Narrow the SDK's generic payload to the claims this API relies on.
+    const claims = verification.data as unknown as Record<string, unknown>;
+    const sub = claims.sub;
+    const iss = claims.iss;
+    const exp = claims.exp;
+    const iat = claims.iat;
+    const azp = claims.azp;
     if (
-      typeof claims.sub !== 'string' || !claims.sub.trim() || claims.sub.length > 255
-      || typeof claims.iss !== 'string'
-      || typeof claims.exp !== 'number' || !Number.isSafeInteger(claims.exp)
-      || typeof claims.iat !== 'number' || !Number.isSafeInteger(claims.iat)
+      typeof sub !== 'string' || !sub.trim() || sub.length > 255
+      || typeof iss !== 'string'
+      || typeof exp !== 'number' || !Number.isSafeInteger(exp)
+      || typeof iat !== 'number' || !Number.isSafeInteger(iat)
     ) {
       return null;
     }
     return {
-      sub: claims.sub,
-      iss: claims.iss,
-      exp: claims.exp,
-      iat: claims.iat,
-      ...(typeof claims.azp === 'string' ? { azp: claims.azp } : {}),
+      sub,
+      iss,
+      exp,
+      iat,
+      ...(typeof azp === 'string' ? { azp } : {}),
     };
   } catch {
     return null;
