@@ -81,8 +81,11 @@ services:
     command: ["npm", "run", "start:worker"]
     environment:
       NODE_ENV: development
+      DATABASE_URL: postgresql://${POSTGRES_USER:-marketsphere}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-marketsphere}
       REDIS_URL: redis://:${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}@redis:6379
     depends_on:
+      migrate:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
     restart: unless-stopped

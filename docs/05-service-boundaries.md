@@ -15,8 +15,9 @@ PostgreSQL is the marketplace system of record. Express is the only service that
 | Pricing/commission calculation | FastAPI processing module | Pure calculation from a versioned input; Express validates and persists the result |
 | Catalog feed normalization | FastAPI processing module | Input/output processing; no direct catalog writes |
 | Recommendation scoring | FastAPI recommendation module | Synthetic or explicitly supplied analytics features; no authoritative commerce writes |
-| Background job execution | BullMQ worker | Executes retry-safe tasks; handlers call the owning service/domain logic |
-| Cache and job transport | Redis | Rebuildable/non-authoritative; never the sole record of stock or money |
+| Background job scheduling/transport | BullMQ + Redis | Redis schedules and transports jobs; it is not an authority for stock or money |
+| Reservation expiry processing | BullMQ worker + Express domain service | Worker discovers due holds; PostgreSQL conditional state transitions release stock and append the ledger entry |
+| Cache | Redis | Rebuildable/non-authoritative; never the sole record of stock or money |
 
 ## Request flow
 
@@ -25,15 +26,24 @@ PostgreSQL is the marketplace system of record. Express is the only service that
 3. For a calculation/recommendation, Express sends a bounded request to FastAPI with a request/correlation ID and explicit input version.
 4. FastAPI returns a deterministic result and explanation. It does not commit marketplace state.
 5. Express validates the returned result against domain limits and persists any accepted state transition in PostgreSQL within the appropriate transaction.
-6. BullMQ is used for asynchronous work. Job handlers are idempotent and use stable job/idempotency keys.
+6. BullMQ schedules retry-safe background work. Job handlers call the owning domain service; PostgreSQL transactions and unique constraints remain the final protection against duplicate business effects.
+
+## Reservation expiry workflow
+
+- Checkout creates an active reservation with a 15-minute expiry.
+- The worker runs an initial scan on startup and then schedules a scan every 30 seconds.
+- Each job reads up to 100 due active reservations.
+- For each candidate it calls the existing `releaseReservation(db, id, 'expired')` service.
+- That service atomically changes only active reservations, decrements `inventory.reserved`, and appends a release movement. Duplicate/concurrent attempts are no-ops.
+- If a job fails partway through, completed transitions remain committed; retry safely processes remaining active reservations.
 
 ## Failure behavior
 
 - A FastAPI timeout or unavailable service must not create a partially written order, stock movement or settlement. Express either uses a documented deterministic fallback (recommendation only) or fails the relevant calculation request safely.
 - Calculation retries use the same input/version and must return the same result. A retry must not create a second settlement.
-- Redis is not authoritative. A Redis outage may pause background processing, but it must not corrupt inventory/order/payment records.
+- Redis is not authoritative. A Redis outage may pause background processing, but it must not corrupt inventory/order/payment records. Due reservations remain active in PostgreSQL and are eligible for a later scan after Redis recovers.
 - Database transactions and unique constraints remain the final protection against duplicate business effects.
 
 ## Current implementation status
 
-The monorepo scaffold includes the Express and FastAPI processes, health/readiness endpoints, PostgreSQL/Redis Compose services and a BullMQ worker shell. Business routes, pricing algorithms, feed processing, recommendation algorithms and job handlers are future assessment work; they are not claimed as completed integrations.
+The monorepo includes the SQL-first PostgreSQL schema, Express catalog/cart/checkout/order/seller APIs, transactional inventory reservation and release, the BullMQ reservation-expiry worker, FastAPI health/readiness service and Next.js storefront/seller workspace. Payment/shipping provider integrations, production authentication/RBAC, pricing/feed algorithms, recommendation logic, returns/refunds and seller settlements remain follow-on assessment work.
