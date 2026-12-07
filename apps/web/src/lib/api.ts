@@ -324,7 +324,6 @@ export const api = {
       totalMinor: data.totalMinor,
       createdAt: new Date().toISOString(),
       itemCount: data.items.reduce((sum, item) => sum + item.quantity, 0),
-      items: data.items,
     };
   },
 
