@@ -9,7 +9,7 @@ import { databaseUrl } from '../env.js';
 import { newPool, resetDatabase, seedBasics } from '../helpers.js';
 
 const issuer = 'https://identity.marketsphere.test/';
-const audience = 'marketsphere-api';
+const authorizedParty = 'http://localhost:3000';
 const signingKeys = generateKeyPairSync('rsa', {
   modulusLength: 2048,
   publicKeyEncoding: { type: 'spki', format: 'pem' },
@@ -31,17 +31,19 @@ describe('production access-token authentication and RBAC', () => {
   const previous = {
     nodeEnv: process.env.NODE_ENV,
     demoAuth: process.env.DEMO_AUTH_ENABLED,
-    issuer: process.env.AUTH_JWT_ISSUER,
-    audience: process.env.AUTH_JWT_AUDIENCE,
-    publicKey: process.env.AUTH_JWT_PUBLIC_KEY_BASE64,
+    issuer: process.env.CLERK_ISSUER,
+    authorizedParties: process.env.CLERK_AUTHORIZED_PARTIES,
+    jwtKey: process.env.CLERK_JWT_KEY,
+    secretKey: process.env.CLERK_SECRET_KEY,
   };
 
   beforeAll(async () => {
     process.env.NODE_ENV = 'test';
     process.env.DEMO_AUTH_ENABLED = 'true';
-    process.env.AUTH_JWT_ISSUER = issuer;
-    process.env.AUTH_JWT_AUDIENCE = audience;
-    process.env.AUTH_JWT_PUBLIC_KEY_BASE64 = publicKeyBase64;
+    process.env.CLERK_ISSUER = issuer;
+    process.env.CLERK_AUTHORIZED_PARTIES = authorizedParty;
+    process.env.CLERK_JWT_KEY = signingKeys.publicKey;
+    process.env.CLERK_SECRET_KEY = 'sk_test_auth_test_key';
     pool = newPool();
     db = createDb(databaseUrl());
     server = createApp(db).listen(0);
@@ -65,12 +67,14 @@ describe('production access-token authentication and RBAC', () => {
     else process.env.NODE_ENV = previous.nodeEnv;
     if (previous.demoAuth === undefined) delete process.env.DEMO_AUTH_ENABLED;
     else process.env.DEMO_AUTH_ENABLED = previous.demoAuth;
-    if (previous.issuer === undefined) delete process.env.AUTH_JWT_ISSUER;
-    else process.env.AUTH_JWT_ISSUER = previous.issuer;
-    if (previous.audience === undefined) delete process.env.AUTH_JWT_AUDIENCE;
-    else process.env.AUTH_JWT_AUDIENCE = previous.audience;
-    if (previous.publicKey === undefined) delete process.env.AUTH_JWT_PUBLIC_KEY_BASE64;
-    else process.env.AUTH_JWT_PUBLIC_KEY_BASE64 = previous.publicKey;
+    if (previous.issuer === undefined) delete process.env.CLERK_ISSUER;
+    else process.env.CLERK_ISSUER = previous.issuer;
+    if (previous.authorizedParties === undefined) delete process.env.CLERK_AUTHORIZED_PARTIES;
+    else process.env.CLERK_AUTHORIZED_PARTIES = previous.authorizedParties;
+    if (previous.jwtKey === undefined) delete process.env.CLERK_JWT_KEY;
+    else process.env.CLERK_JWT_KEY = previous.jwtKey;
+    if (previous.secretKey === undefined) delete process.env.CLERK_SECRET_KEY;
+    else process.env.CLERK_SECRET_KEY = previous.secretKey;
   });
 
   function token(
@@ -82,8 +86,9 @@ describe('production access-token authentication and RBAC', () => {
     const header = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT' })).toString('base64url');
     const payload = Buffer.from(JSON.stringify({
       iss: issuer,
-      aud: audience,
       sub: subject,
+      sid: 'sess_marketsphere_test',
+      azp: authorizedParty,
       iat: now,
       exp: now + 300,
       ...overrides,
