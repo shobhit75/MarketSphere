@@ -14,7 +14,7 @@ import {
   listSellerReturns,
   receiveSellerReturn,
   requestCustomerReturn,
-  ReturnNotFoundError,
+  ReturnOrderNotFoundError,
   ReturnQuantityExceededError,
   ReturnSellerOwnershipError,
   ReturnStateConflictError,
@@ -104,7 +104,7 @@ describe('customer returns and seller restock lifecycle', () => {
 
     await expect(
       requestOneReturn(anotherCustomer, order.orderId, item.rows[0]!.id, 1),
-    ).rejects.toBeInstanceOf(ReturnNotFoundError);
+    ).rejects.toBeInstanceOf(ReturnOrderNotFoundError);
 
     const created = await requestOneReturn(
       fixture.customerId,
