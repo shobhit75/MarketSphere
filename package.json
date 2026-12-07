@@ -1,0 +1,29 @@
+{
+  "name": "marketsphere",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "MarketSphere multi-seller marketplace backend",
+  "engines": {
+    "node": ">=20.12"
+  },
+  "scripts": {
+    "migrate:up": "node-pg-migrate up --migrations-dir migrations --migrations-table pgmigrations",
+    "migrate:down": "node-pg-migrate down --migrations-dir migrations --migrations-table pgmigrations",
+    "migrate:down:all": "node-pg-migrate down 999 --migrations-dir migrations --migrations-table pgmigrations",
+    "seed": "psql \"$DATABASE_URL\" -v ON_ERROR_STOP=1 -f db/seed.sql",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "kysely": "^0.29.9",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/pg": "^8.23.1",
+    "node-pg-migrate": "^9.0.1",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}
