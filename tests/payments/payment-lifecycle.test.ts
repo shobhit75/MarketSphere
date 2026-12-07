@@ -184,6 +184,25 @@ describe('sandbox payment lifecycle', () => {
     }]);
   });
 
+  it('uses the electronics category commission instead of the platform default', async () => {
+    const { fixture, order } = await createPendingOrder(1);
+    await pool.query("UPDATE products SET category = 'electronics' WHERE id = $1", [fixture.productId]);
+    await pool.query(
+      `INSERT INTO commission_rules(seller_id, category, rate_bps, effective_from)
+       VALUES (NULL, NULL, 1000, current_date), (NULL, 'electronics', 800, current_date)`,
+    );
+
+    const intent = await createIntent(fixture.customerId, order.orderId, 'electronics-commission-intent');
+    const event = makeEvent(intent, 'succeeded', 'electronics-commission-event');
+    await processSandboxPaymentWebhook(db, event.rawBody, event.signature, webhookSecret);
+
+    const commission = await pool.query<{ rate_bps: number; amount_minor: string }>(
+      "SELECT rate_bps, amount_minor FROM commissions WHERE order_item_id IN (SELECT id FROM order_items WHERE order_id = $1) AND kind = 'accrual'",
+      [order.orderId],
+    );
+    expect(commission.rows).toEqual([{ rate_bps: 800, amount_minor: '8000' }]);
+  });
+
   it('deduplicates a repeated webhook event without committing stock twice', async () => {
     const { fixture, order } = await createPendingOrder(2);
     const intent = await createIntent(fixture.customerId, order.orderId);
