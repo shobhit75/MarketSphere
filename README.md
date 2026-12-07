@@ -57,6 +57,18 @@ The last command deletes local database and Redis volumes. Do not use it when yo
 Use Node.js 22+ and Python 3.12+. Start PostgreSQL and Redis locally, then set the connection URLs in .env.
 
     npm install
+
+The Express API and worker load .env through dotenv. The node-pg-migrate CLI reads DATABASE_URL from the process environment, so export it before running migrations.
+
+PowerShell:
+
+    $env:DATABASE_URL = "postgresql://marketsphere:marketsphere_local_dev_only_change_me@localhost:5432/marketsphere"
+    npm run migrate:up
+    npm run dev:api
+
+Bash:
+
+    export DATABASE_URL='postgresql://marketsphere:marketsphere_local_dev_only_change_me@localhost:5432/marketsphere'
     npm run migrate:up
     npm run dev:api
 

@@ -15,8 +15,8 @@ export function createApp(db: Kysely<Database>) {
   app.disable("x-powered-by");
   app.use(helmet());
   app.use(cors({ origin: allowedOrigins, credentials: true }));
-  app.use(express.json({ limit: "1mb" }));
 
+  // Assign a request ID before body parsing so malformed JSON also gets a safe error response.
   app.use((req, res, next) => {
     const suppliedId = req.header("x-request-id");
     const requestId =
@@ -43,6 +43,8 @@ export function createApp(db: Kysely<Database>) {
     next();
   });
 
+  app.use(express.json({ limit: "1mb" }));
+
   app.get("/api/v1/health/live", (_req, res) => {
     res.status(200).json({
       status: "ok",
@@ -53,7 +55,7 @@ export function createApp(db: Kysely<Database>) {
 
   app.get("/api/v1/health/ready", async (_req, res) => {
     try {
-      await sql`select 1`.execute(db);
+      await sql\`select 1\`.execute(db);
       res.status(200).json({
         status: "ok",
         service: "marketsphere-api",
@@ -89,19 +91,26 @@ export function createApp(db: Kysely<Database>) {
   });
 
   const errorHandler: ErrorRequestHandler = (error, _req, res, _next) => {
-    console.error(
-      JSON.stringify({
-        level: "error",
-        event: "request_failed",
-        requestId: res.locals.requestId,
-        errorName: error instanceof Error ? error.name : "UnknownError",
-      }),
-    );
+    const isInvalidJson = error instanceof SyntaxError && "body" in error;
+    const statusCode = isInvalidJson ? 400 : 500;
 
-    res.status(500).json({
+    if (!isInvalidJson) {
+      console.error(
+        JSON.stringify({
+          level: "error",
+          event: "request_failed",
+          requestId: res.locals.requestId,
+          errorName: error instanceof Error ? error.name : "UnknownError",
+        }),
+      );
+    }
+
+    res.status(statusCode).json({
       error: {
-        code: "INTERNAL_SERVER_ERROR",
-        message: "An unexpected error occurred.",
+        code: isInvalidJson ? "INVALID_JSON" : "INTERNAL_SERVER_ERROR",
+        message: isInvalidJson
+          ? "Request body must contain valid JSON."
+          : "An unexpected error occurred.",
         requestId: res.locals.requestId,
       },
     });
