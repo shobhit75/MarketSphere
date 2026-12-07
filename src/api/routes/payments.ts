@@ -2,7 +2,7 @@ import { Router, type Response } from 'express';
 import type { Kysely } from 'kysely';
 import type { Database } from '../../database/types.js';
 import { InvalidRequestError } from '../../inventory/reservations.js';
-import { requireCustomer } from '../middleware/demo-customer.js';
+import { authenticate, requireRoles } from '../middleware/auth.js';
 import {
   createSandboxPaymentIntent,
   createSandboxRefundIntent,
@@ -34,7 +34,7 @@ function notEnabled(res: Response): void {
 export function paymentRouter(db: Kysely<Database>): Router {
   const router = Router();
 
-  router.post('/orders/:orderId/payment-intents', requireCustomer, async (req, res) => {
+  router.post('/orders/:orderId/payment-intents', authenticate(db), requireRoles('customer'), async (req, res) => {
     if (!sandboxEnabled()) {
       notEnabled(res);
       return;
@@ -53,7 +53,7 @@ export function paymentRouter(db: Kysely<Database>): Router {
     res.status(result.replayed ? 200 : 201).json({ data: result });
   });
 
-  router.post('/returns/:returnId/refund-intents', requireCustomer, async (req, res) => {
+  router.post('/returns/:returnId/refund-intents', authenticate(db), requireRoles('customer'), async (req, res) => {
     if (!sandboxEnabled()) {
       notEnabled(res);
       return;
@@ -70,7 +70,7 @@ export function paymentRouter(db: Kysely<Database>): Router {
     res.status(result.replayed ? 200 : 201).json({ data: result });
   });
 
-  router.post('/payments/:paymentId/sandbox-complete', requireCustomer, async (req, res) => {
+  router.post('/payments/:paymentId/sandbox-complete', authenticate(db), requireRoles('customer'), async (req, res) => {
     if (!sandboxEnabled()) {
       notEnabled(res);
       return;
