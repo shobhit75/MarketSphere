@@ -223,6 +223,28 @@ export interface OrderLine {
   lineTotalMinor: string;
 }
 
+export interface PaymentIntent {
+  paymentId: string;
+  orderId: string;
+  providerRef: string;
+  amountMinor: string;
+  currency: string;
+  status: "pending" | "succeeded" | "failed";
+  mode: "sandbox";
+  replayed: boolean;
+}
+
+export interface PaymentResult {
+  duplicate: boolean;
+  alreadyProcessed: boolean;
+  paymentId: string;
+  orderId: string;
+  paymentStatus: "succeeded" | "failed";
+  orderStatus: string;
+  committedReservations: number;
+  committedQuantity: number;
+}
+
 export interface Order {
   id: string;
   status: "pending" | "confirmed" | "paid" | "cancelled" | "fulfilled";
@@ -325,6 +347,39 @@ export const api = {
       createdAt: new Date().toISOString(),
       itemCount: data.items.reduce((sum, item) => sum + item.quantity, 0),
     };
+  },
+
+  createPaymentIntent: async (orderId: string): Promise<PaymentIntent> => {
+    const storageKey = "ms-payment-intent-key-" + orderId;
+    let key = storageRead(storageKey);
+    if (!key) {
+      key = typeof crypto !== "undefined" && "randomUUID" in crypto
+        ? crypto.randomUUID()
+        : "payment-" + Date.now();
+      storageWrite(storageKey, key);
+    }
+    return request<PaymentIntent>(
+      `/orders/${encodeURIComponent(orderId)}/payment-intents`,
+      { method: "POST", headers: { "Idempotency-Key": key } },
+      "customer",
+    );
+  },
+
+  completeSandboxPayment: async (
+    paymentId: string,
+    status: "succeeded" | "failed",
+  ): Promise<PaymentResult> => {
+    const result = await request<PaymentResult>(
+      `/payments/${encodeURIComponent(paymentId)}/sandbox-complete`,
+      json("POST", { status }),
+      "customer",
+    );
+    try {
+      window.localStorage.removeItem("ms-payment-intent-key-" + result.orderId);
+    } catch {
+      // Storage can be unavailable in privacy-restricted browsers.
+    }
+    return result;
   },
 
   orders: async (): Promise<Order[]> => {

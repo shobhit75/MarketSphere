@@ -133,6 +133,28 @@ export interface OrderItemsTable {
   line_total_minor: Generated<string>;
 }
 
+export interface PaymentsTable {
+  id: Generated<string>;
+  order_id: BigId;
+  return_id: NullableBigId;
+  kind: 'charge' | 'refund';
+  amount_minor: BigIntAmount;
+  currency: string;
+  status: WithDefault<'pending' | 'succeeded' | 'failed'>;
+  provider_ref: ColumnType<string | null, string | null | undefined, string | null>;
+  idempotency_key: string;
+  created_at: Generated<Date>;
+}
+
+export interface PaymentWebhookEventsTable {
+  id: Generated<string>;
+  provider: string;
+  event_id: string;
+  payload_sha256: string;
+  payment_id: BigId;
+  received_at: Generated<Date>;
+}
+
 export interface Database {
   customers: CustomersTable;
   sellers: SellersTable;
@@ -146,4 +168,6 @@ export interface Database {
   cart_items: CartItemsTable;
   orders: OrdersTable;
   order_items: OrderItemsTable;
+  payments: PaymentsTable;
+  payment_webhook_events: PaymentWebhookEventsTable;
 }

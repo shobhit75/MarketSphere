@@ -1,6 +1,6 @@
-# Checkout API and inventory reservation flow
+# Checkout API, inventory reservation and payment flow
 
-## Endpoints in this slice
+## Customer endpoints
 
 | Method | Path | Purpose |
 |---|---|---|
@@ -10,7 +10,11 @@
 | PUT | /api/v1/cart/items | Set a SKU quantity in the active cart |
 | DELETE | /api/v1/cart/items/:skuId | Remove a SKU from the active cart |
 | POST | /api/v1/checkout | Convert an active cart into a pending order and reserve stock |
-| GET | /api/v1/orders | List the authenticated customer's orders with pagination |\n| GET | /api/v1/orders/:orderId | Read an order owned by the authenticated customer |
+| GET | /api/v1/orders | List the authenticated customer's orders with pagination |
+| GET | /api/v1/orders/:orderId | Read an order owned by the authenticated customer |
+| POST | /api/v1/orders/:orderId/payment-intents | Create a local sandbox charge intent |
+| POST | /api/v1/payments/:paymentId/sandbox-complete | Simulate a signed sandbox outcome (local only) |
+| POST | /api/v1/webhooks/sandbox-payments | Verify and process a signed raw webhook event |
 
 ## Local identity adapter
 
@@ -31,7 +35,7 @@ Request:
 
     {"cartId":"1"}
 
-A new checkout returns 201 with a pending order and reservation details. Repeating the same customer/cart/key returns the existing order with 200 and `replayed=true`. Reusing the key for another customer/cart returns a conflict. No payment provider is called in this slice.
+A new checkout returns 201 with a pending order and reservation details. Repeating the same customer/cart/key returns the existing order with 200 and `replayed=true`. Reusing the key for another customer/cart returns a conflict. Checkout does not charge money.
 
 ## Atomicity and concurrency
 
@@ -45,18 +49,30 @@ The cart lock serializes attempts to convert the same cart. The order idempotenc
 
 PostgreSQL locks the row and rechecks the predicate against the latest committed value. If a competing checkout has consumed the last unit, the update touches zero rows. Checkout tries another warehouse; if aggregate remaining stock is insufficient, it throws and the complete order transaction rolls back.
 
-The test suite verifies idempotent checkout, stock-shortage rollback and two customers racing for the final unit.
+## Payment intent and success
 
-## Known boundaries
+The sandbox payment-intent endpoint reads the order amount and currency from PostgreSQL. Clients cannot supply a charge amount. A repeated Idempotency-Key returns the same intent for that order; cross-order key reuse conflicts.
 
-- Payment initiation and verified payment webhooks are not part of checkout yet.
-- Reservation expiry is persisted; the periodic expiry worker/queue handler is subsequent implementation work.
-- Discount redemption, shipping selection, address capture, tax and delivery estimates are subsequent API work.
-- Authentication in this slice is explicitly development-only.
+The local-only simulator sends a signed event through the same HMAC-SHA256 raw-body verifier as the webhook endpoint. On success, one PostgreSQL transaction:
 
+1. Locks the payment and order rows.
+2. Verifies payment ID, provider reference, amount and currency.
+3. Locks active, unexpired order reservations and compares quantities by SKU/warehouse with order lines.
+4. Changes reservations to committed.
+5. Decrements both on-hand and reserved stock.
+6. Appends one immutable commit movement per reservation.
+7. Marks payment succeeded and order paid.
 
-## Order history
+A failed event marks only the payment attempt failed; the order remains pending and the stock hold remains subject to the expiry worker. A later payment attempt can use a new idempotency key.
 
-`GET /api/v1/orders?page=1&limit=20` returns only the authenticated customer's orders. The customer ownership constraint is applied in SQL, and the response includes item-line counts. It does not expose another customer's order IDs or details.
+## Webhook verification and duplicate delivery
 
-The storefront calls this endpoint for the Orders page. Payment initiation and shipment tracking remain unavailable until the corresponding domain workflows are implemented.
+Webhook routes use Express raw-body parsing before the general JSON parser. The signature is HMAC-SHA256 over the exact raw bytes with `PAYMENT_WEBHOOK_SECRET`. Invalid signatures do not enter the payment transaction. The provider/event ID is unique, and a payload digest distinguishes true replay from a conflicting event ID reuse.
+
+## Reservation expiry
+
+BullMQ performs a startup sweep and a repeating sweep every 30 seconds. Each job processes up to 100 due reservations. The database service releases only active reservations and writes one release ledger movement. A concurrent expiry job or retry is a no-op after the first state transition.
+
+## Important limitation
+
+This is a deterministic local payment simulator. No real PSP is connected and no real money is charged. A production provider adapter must include provider-specific credential handling, signature verification, retry/reconciliation, monitoring and compensating-refund handling for any provider-confirmed charge received after a reservation has expired. Shipping address capture, shipping rates, taxes, discounts and order fulfilment are not included in this slice.
