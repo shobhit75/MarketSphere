@@ -1,0 +1,56 @@
+# Test run captured 2026-12-07T11:56:36Z against PostgreSQL 16 (local, throwaway database)
+# Command: npx vitest run --reporter=verbose
+
+
+ RUN  v5.1.2 /home/claude/marketsphere
+
+ ✓ tests/db/constraints.test.ts > inventory > rejects reserving more than is on hand 131ms
+ ✓ tests/db/constraints.test.ts > inventory > rejects negative stock 130ms
+ ✓ tests/db/constraints.test.ts > seller ownership > rejects a SKU that names a seller who does not own the product 153ms
+ ✓ tests/db/constraints.test.ts > seller ownership > rejects an order line that names the wrong seller for its SKU 171ms
+ ✓ tests/db/constraints.test.ts > orders and payments > rejects a duplicate order idempotency key 166ms
+ ✓ tests/db/constraints.test.ts > orders and payments > rejects a refund that is not linked to a return 187ms
+ ✓ tests/db/constraints.test.ts > orders and payments > rejects a duplicate payment idempotency key 206ms
+ ✓ tests/db/constraints.test.ts > orders and payments > allows only one refund per return, even with a different idempotency key 212ms
+ ✓ tests/db/constraints.test.ts > returns > rejects returning more than was ordered, cumulatively 208ms
+ ✓ tests/db/constraints.test.ts > returns > lets only one of two simultaneous partial returns succeed when together they exceed the order 212ms
+ ✓ tests/db/constraints.test.ts > commissions > allows exactly one accrual per order line 171ms
+ ✓ tests/db/constraints.test.ts > commissions > rejects a reversal that is not linked to a return line 136ms
+ ✓ tests/db/constraints.test.ts > stock ledger > is append-only: updates and deletes are refused 191ms
+ ✓ tests/db/constraints.test.ts > stock ledger > rejects a duplicate idempotency key 136ms
+ ✓ tests/db/constraints.test.ts > stock ledger > rejects a movement whose deltas do not match its kind 175ms
+ ✓ tests/db/constraints.test.ts > carts > allows only one active cart per customer 169ms
+ ✓ tests/db/constraints.test.ts > carts > allows a new active cart once the old one is converted 147ms
+ ✓ tests/db/constraints.test.ts > carts > rejects a non-positive cart quantity 162ms
+ ✓ tests/db/constraints.test.ts > discounts > lets only one of two simultaneous customers use a single-use code 155ms
+ ✓ tests/db/constraints.test.ts > discounts > enforces the per-customer limit 161ms
+ ✓ tests/db/constraints.test.ts > discounts > rejects redeeming the same code twice on one order 174ms
+ ✓ tests/db/constraints.test.ts > discounts > rejects an expired code 180ms
+ ✓ tests/db/constraints.test.ts > discounts > rejects a discount that is both a percentage and a fixed amount 176ms
+ ✓ tests/db/constraints.test.ts > discounts > rejects a percentage above 100% 199ms
+ ✓ tests/db/constraints.test.ts > migration schema > has every expected table 190ms
+ ✓ tests/inventory/reserve.test.ts > reserveStock: concurrency > gives the last unit to exactly one of many simultaneous buyers 242ms
+ ✓ tests/inventory/reserve.test.ts > reserveStock: concurrency > never reserves more than is on hand under heavy load 216ms
+ ✓ tests/inventory/reserve.test.ts > reserveStock: concurrency > applies the same idempotency key once even when requests arrive simultaneously 204ms
+ ✓ tests/inventory/reserve.test.ts > reserveStock: idempotency and validation > returns the original reservation when a request is retried 189ms
+ ✓ tests/inventory/reserve.test.ts > reserveStock: idempotency and validation > rejects a key reused for a different request 143ms
+ ✓ tests/inventory/reserve.test.ts > reserveStock: idempotency and validation > rejects invalid input: zero quantity, without touching stock 153ms
+ ✓ tests/inventory/reserve.test.ts > reserveStock: idempotency and validation > rejects invalid input: negative quantity, without touching stock 149ms
+ ✓ tests/inventory/reserve.test.ts > reserveStock: idempotency and validation > rejects invalid input: fractional quantity, without touching stock 149ms
+ ✓ tests/inventory/reserve.test.ts > reserveStock: idempotency and validation > rejects invalid input: absurd quantity, without touching stock 194ms
+ ✓ tests/inventory/reserve.test.ts > reserveStock: idempotency and validation > rejects invalid input: blank key, without touching stock 228ms
+ ✓ tests/inventory/reserve.test.ts > reserveStock: idempotency and validation > rejects invalid input: oversized key, without touching stock 224ms
+ ✓ tests/inventory/reserve.test.ts > reserveStock: idempotency and validation > rejects invalid input: zero ttl, without touching stock 191ms
+ ✓ tests/inventory/reserve.test.ts > reserveStock: idempotency and validation > fails safely when there is no stock row for the SKU 245ms
+ ✓ tests/inventory/reserve.test.ts > reserveStock: idempotency and validation > rolls back completely when stock is insufficient 189ms
+ ✓ tests/inventory/reserve.test.ts > releaseReservation > returns stock to availability so someone else can reserve it 243ms
+ ✓ tests/inventory/reserve.test.ts > releaseReservation > is idempotent: releasing twice changes inventory once 203ms
+ ✓ tests/inventory/reserve.test.ts > releaseReservation > decrements once when two releases race 219ms
+ ✓ tests/inventory/reserve.test.ts > releaseReservation > fails clearly for an unknown reservation 187ms
+ ✓ tests/inventory/reserve.test.ts > releaseReservation > keeps the ledger and the balance in agreement after mixed activity 274ms
+
+ Test Files  2 passed (2)
+      Tests  44 passed (44)
+   Start at  17:26:36
+   Duration  8.77s (tests 98%, import 1%)
+
