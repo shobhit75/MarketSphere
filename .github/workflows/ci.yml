@@ -36,8 +36,10 @@ jobs:
       # npm install refreshes the workspace lockfile on this scaffold branch.
       # After the refreshed lockfile is committed, switch this step to npm ci.
       - run: npm install --no-audit --no-fund
-      - name: Type check
+      - name: Type check backend
         run: npm run typecheck
+      - name: Type check web workspace
+        run: npm run typecheck:web
       - name: Apply migrations to a clean database
         run: npm run migrate:up
       - name: Run database tests

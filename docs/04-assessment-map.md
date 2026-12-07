@@ -16,7 +16,7 @@ This file tracks implementation evidence against the fifteen mandatory exercises
 | 10 | Git collaboration and reviews | Branch/PR workflow and review templates present; branch protection evidence remains |
 | 11 | Marketplace CI/CD | CI for database, Python and Compose build/smoke validation; deployment/promotion/rollback remain |
 | 12 | Commerce test suite | Database constraints, inventory concurrency, checkout rollback/idempotency and seller stock-receipt idempotency/ownership tests |
-| 13 | API documentation | Endpoint notes in docs/06-checkout-flow.md; generated OpenAPI and Postman collection remain |
+| 13 | API documentation | Checkout, seller catalog/stock and storefront API integration notes; generated OpenAPI and Postman collection remain |
 | 14 | Marketplace deployment | Not implemented |
 | 15 | Incident simulation | Not implemented |
 
@@ -37,3 +37,13 @@ This file tracks implementation evidence against the fifteen mandatory exercises
 - Stock receipts update inventory and append a ledger movement in one transaction.
 - Repeated stock receipt keys replay without incrementing inventory twice; key reuse with different inputs conflicts.
 - PostgreSQL/API tests cover ownership, inactive seller denial, product/SKU creation, duplicate SKU codes, receipt replay and concurrent duplicate receipts.
+
+
+## Storefront integration checkpoint
+
+- Next.js browser pages call the Express API directly; no Next.js mock route or in-memory business store is part of the integration.
+- Customer flow includes catalog, product details, cart, checkout, order history and order detail.
+- Seller flow includes a product/first-SKU form, warehouse selection, idempotent opening-stock receipt and additional stock receipts.
+- Checkout page accurately reflects the current backend boundary: it creates a pending order and reservation, but shipping address capture and payment are not implemented.
+- Admin dashboard is explicitly marked unavailable instead of showing fabricated statistics.
+- CI type-checks the web workspace and builds it as part of the Compose smoke job.

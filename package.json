@@ -19,6 +19,7 @@
     "migrate:down:all": "node-pg-migrate down 999 --migrations-dir migrations --migrations-table pgmigrations",
     "seed": "psql \"$DATABASE_URL\" -v ON_ERROR_STOP=1 -f db/seed.sql",
     "typecheck": "tsc --noEmit",
+    "typecheck:web": "npm run typecheck --workspace @marketsphere/web",
     "test": "vitest run",
     "compose:up": "docker compose up --build",
     "compose:down": "docker compose down"

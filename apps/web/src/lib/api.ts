@@ -1,0 +1,419 @@
+export type DemoRole = "customer" | "seller";
+
+const API_BASE = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000/api/v1").replace(/\/$/, "");
+
+export class ApiError extends Error {
+  constructor(
+    public readonly status: number,
+    public readonly code: string,
+    message: string,
+    public readonly requestId?: string,
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
+function storageRead(key: string): string | null {
+  try {
+    return typeof window === "undefined" ? null : window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function storageWrite(key: string, value: string): void {
+  try {
+    if (typeof window !== "undefined") window.localStorage.setItem(key, value);
+  } catch {
+    // A storage restriction should not prevent the storefront from rendering.
+  }
+}
+
+export function currentRole(): DemoRole {
+  return storageRead("ms-role") === "seller" ? "seller" : "customer";
+}
+
+export function setDemoRole(role: DemoRole): void {
+  storageWrite("ms-role", role);
+}
+
+export function currentCustomerId(): string {
+  return storageRead("ms-customer-id") ?? "1";
+}
+
+export function currentSellerId(): string {
+  return storageRead("ms-seller-id") ?? "1";
+}
+
+export function setDemoIdentity(role: DemoRole, id: string): void {
+  storageWrite(role === "customer" ? "ms-customer-id" : "ms-seller-id", id);
+}
+
+type Identity = "none" | "customer" | "seller";
+
+async function request<T>(
+  path: string,
+  init: RequestInit = {},
+  identity: Identity = "none",
+): Promise<T> {
+  const headers = new Headers(init.headers);
+  headers.set("accept", "application/json");
+  if (init.body !== undefined && !headers.has("content-type")) {
+    headers.set("content-type", "application/json");
+  }
+
+  if (identity === "customer") headers.set("X-Demo-Customer-ID", currentCustomerId());
+  if (identity === "seller") headers.set("X-Demo-Seller-ID", currentSellerId());
+
+  let response: Response;
+  try {
+    response = await fetch(API_BASE + path, {
+      ...init,
+      headers,
+      cache: "no-store",
+    });
+  } catch {
+    throw new ApiError(0, "NETWORK_ERROR", "Cannot reach the MarketSphere API. Check that Docker Compose is running.");
+  }
+
+  const body: unknown = await response.json().catch(() => null);
+  if (!response.ok) {
+    const payload = body as {
+      error?: { code?: string; message?: string; requestId?: string };
+    } | null;
+    throw new ApiError(
+      response.status,
+      payload?.error?.code ?? "HTTP_ERROR",
+      payload?.error?.message ?? "The request could not be completed.",
+      payload?.error?.requestId,
+    );
+  }
+
+  const envelope = body as { data?: T } | null;
+  if (!envelope || !("data" in envelope)) {
+    throw new ApiError(response.status, "INVALID_RESPONSE", "The API returned an unexpected response.");
+  }
+  return envelope.data as T;
+}
+
+const json = (method: string, value?: unknown): RequestInit => ({
+  method,
+  ...(value === undefined ? {} : { body: JSON.stringify(value) }),
+});
+
+export interface ProductSku {
+  id: string;
+  skuCode: string;
+  label: string;
+  attributes: Record<string, unknown>;
+  priceMinor: string;
+  currency: string;
+  onHand: number;
+  reserved: number;
+  available: number;
+}
+
+export interface Product {
+  id: string;
+  sellerId: string;
+  sellerName: string;
+  name: string;
+  description: string | null;
+  category: string;
+  status: string;
+  skus: ProductSku[];
+}
+
+interface CatalogRow {
+  productId: string;
+  productName: string;
+  description: string | null;
+  category: string;
+  sellerId: string;
+  skuId: string;
+  skuCode: string;
+  attributes: Record<string, unknown>;
+  priceMinor: string;
+  currency: string;
+  availableQuantity: number;
+}
+
+function attributeLabel(attributes: Record<string, unknown>, fallback: string): string {
+  const entries = Object.entries(attributes);
+  if (!entries.length) return fallback;
+  return entries.map(([key, value]) => `${key}: ${String(value)}`).join(" · ");
+}
+
+function groupCatalogRows(rows: CatalogRow[]): Product[] {
+  const byProduct = new Map<string, Product>();
+  for (const row of rows) {
+    let product = byProduct.get(row.productId);
+    if (!product) {
+      product = {
+        id: row.productId,
+        sellerId: row.sellerId,
+        sellerName: "Seller #" + row.sellerId,
+        name: row.productName,
+        description: row.description,
+        category: row.category,
+        status: "active",
+        skus: [],
+      };
+      byProduct.set(row.productId, product);
+    }
+    product.skus.push({
+      id: row.skuId,
+      skuCode: row.skuCode,
+      label: attributeLabel(row.attributes ?? {}, row.skuCode),
+      attributes: row.attributes ?? {},
+      priceMinor: row.priceMinor,
+      currency: row.currency.trim(),
+      onHand: row.availableQuantity,
+      reserved: 0,
+      available: row.availableQuantity,
+    });
+  }
+  return [...byProduct.values()];
+}
+
+export interface ProductQuery {
+  q?: string;
+  category?: string;
+  page?: number;
+  limit?: number;
+  sort?: "relevance" | "price_asc" | "price_desc";
+}
+
+export interface CartLine {
+  skuId: string;
+  skuCode: string;
+  productId: string;
+  productName: string;
+  sellerId: string;
+  quantity: number;
+  unitPriceMinor: string;
+  currency: string;
+  availableQuantity: number;
+}
+
+export interface Cart {
+  id: string | null;
+  status: "active" | "empty";
+  items: CartLine[];
+  subtotalMinor: string;
+  currency: string;
+}
+
+export interface Warehouse {
+  id: string;
+  code: string;
+  name: string;
+  city: string | null;
+}
+
+export interface OrderLine {
+  skuId: string;
+  skuCode: string;
+  productName: string;
+  sellerId: string;
+  warehouseId: string;
+  quantity: number;
+  unitPriceMinor: string;
+  lineTotalMinor: string;
+}
+
+export interface Order {
+  id: string;
+  status: "pending" | "confirmed" | "paid" | "cancelled" | "fulfilled";
+  currency: string;
+  totalMinor: string;
+  createdAt: string;
+  itemCount: number;
+  items?: OrderLine[];
+}
+
+export const api = {
+  products: async (query: ProductQuery = {}): Promise<{ items: Product[]; page: number; limit: number; returned: number }> => {
+    const params = new URLSearchParams();
+    params.set("page", String(query.page ?? 1));
+    params.set("limit", String(Math.min(100, Math.max(1, query.limit ?? 100))));
+    if (query.q?.trim()) params.set("q", query.q.trim());
+    if (query.category) params.set("category", query.category);
+    const result = await request<CatalogRow[] & { pagination?: never }>(`/catalog/products?${params}`);
+    let items = groupCatalogRows(result as unknown as CatalogRow[]);
+    if (query.sort === "price_asc") {
+      items = items.sort((a, b) => BigInt(a.skus[0]?.priceMinor ?? "0") < BigInt(b.skus[0]?.priceMinor ?? "0") ? -1 : 1);
+    } else if (query.sort === "price_desc") {
+      items = items.sort((a, b) => BigInt(a.skus[0]?.priceMinor ?? "0") > BigInt(b.skus[0]?.priceMinor ?? "0") ? -1 : 1);
+    }
+    return { items, page: query.page ?? 1, limit: query.limit ?? 100, returned: items.length };
+  },
+
+  product: async (id: string): Promise<Product> => {
+    const rows = await request<CatalogRow[]>(`/catalog/products/${encodeURIComponent(id)}`);
+    const product = groupCatalogRows(rows)[0];
+    if (!product) throw new ApiError(404, "PRODUCT_NOT_FOUND", "Product was not found.");
+    return product;
+  },
+
+  categories: async (): Promise<string[]> => {
+    const result = await api.products({ limit: 100 });
+    return [...new Set(result.items.map((product) => product.category))].sort();
+  },
+
+  cart: async (): Promise<Cart> => {
+    const data = await request<{
+      id: string | null;
+      status: "active" | "empty";
+      items: CartLine[];
+    }>("/cart", {}, "customer");
+    const subtotal = data.items.reduce((sum, item) => sum + BigInt(item.unitPriceMinor) * BigInt(item.quantity), 0n);
+    return {
+      ...data,
+      subtotalMinor: subtotal.toString(),
+      currency: data.items[0]?.currency ?? "INR",
+    };
+  },
+
+  addToCart: async (skuId: string, quantity: number): Promise<Cart> => {
+    const cart = await api.cart();
+    const existing = cart.items.find((line) => line.skuId === skuId);
+    const nextQuantity = (existing?.quantity ?? 0) + quantity;
+    if (existing && nextQuantity > existing.availableQuantity) {
+      throw new ApiError(409, "INSUFFICIENT_STOCK", `Only ${existing.availableQuantity} units are available.`);
+    }
+    await request("/cart/items", json("PUT", { skuId, quantity: nextQuantity }), "customer");
+    return api.cart();
+  },
+
+  setCartQuantity: async (skuId: string, quantity: number): Promise<Cart> => {
+    await request("/cart/items", json("PUT", { skuId, quantity }), "customer");
+    return api.cart();
+  },
+
+  removeFromCart: async (skuId: string): Promise<Cart> => {
+    await request(`/cart/items/${encodeURIComponent(skuId)}`, { method: "DELETE" }, "customer");
+    return api.cart();
+  },
+
+  checkout: async (): Promise<Order> => {
+    const cart = await api.cart();
+    if (!cart.id) throw new ApiError(409, "CART_EMPTY", "Your cart is empty.");
+    let key = storageRead("ms-checkout-idempotency");
+    if (!key) {
+      key = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : String(Date.now());
+      storageWrite("ms-checkout-idempotency", key);
+    }
+    const data = await request<{
+      orderId: string;
+      status: Order["status"];
+      currency: string;
+      totalMinor: string;
+      items: Array<{ quantity: number }>;
+    }>("/checkout", {
+      method: "POST",
+      headers: { "Idempotency-Key": key },
+      body: JSON.stringify({ cartId: cart.id }),
+    }, "customer");
+    try { window.localStorage.removeItem("ms-checkout-idempotency"); } catch { /* ignore */ }
+    return {
+      id: data.orderId,
+      status: data.status,
+      currency: data.currency,
+      totalMinor: data.totalMinor,
+      createdAt: new Date().toISOString(),
+      itemCount: data.items.reduce((sum, item) => sum + item.quantity, 0),
+    };
+  },
+
+  orders: async (): Promise<Order[]> => {
+    const rows = await request<Array<{
+      id: string;
+      status: Order["status"];
+      currency: string;
+      totalMinor: string;
+      createdAt: string;
+      itemCount: number;
+    }>>("/orders?limit=100", {}, "customer");
+    return rows.map((row) => ({ ...row, createdAt: new Date(row.createdAt).toISOString() }));
+  },
+
+  order: async (id: string): Promise<Order> => {
+    const row = await request<{
+      id: string;
+      status: Order["status"];
+      currency: string;
+      total_minor: string;
+      created_at: string;
+      items: OrderLine[];
+    }>(`/orders/${encodeURIComponent(id)}`, {}, "customer");
+    return {
+      id: row.id,
+      status: row.status,
+      currency: row.currency,
+      totalMinor: row.total_minor,
+      createdAt: new Date(row.created_at).toISOString(),
+      itemCount: row.items.reduce((sum, item) => sum + item.quantity, 0),
+      items: row.items,
+    };
+  },
+
+  warehouses: () => request<Warehouse[]>("/seller/warehouses", {}, "seller"),
+  sellerProducts: async (): Promise<Product[]> => {
+    const rows = await request<Array<{
+      id: string;
+      sellerId: string;
+      name: string;
+      description: string | null;
+      category: string;
+      status: string;
+      skus: Array<{
+        id: string;
+        skuCode: string;
+        attributes: Record<string, unknown>;
+        priceMinor: string;
+        currency: string;
+        onHand: number;
+        reserved: number;
+        available: number;
+      }>;
+    }>>("/seller/products", {}, "seller");
+    return rows.map((product) => ({
+      ...product,
+      sellerName: "Your store",
+      skus: product.skus.map((sku) => ({
+        ...sku,
+        label: attributeLabel(sku.attributes ?? {}, sku.skuCode),
+      })),
+    }));
+  },
+
+  createSellerProduct: (input: {
+    name: string;
+    description: string;
+    category: string;
+    skuCode: string;
+    attributes: Record<string, string>;
+    priceMinor: string;
+    currency: string;
+  }) => request<Product>("/seller/products", json("POST", input), "seller"),
+
+  receiveStock: async (skuId: string, warehouseId: string, quantity: number) => {
+    const storageKey = "ms-receipt-" + skuId + "-" + warehouseId + "-" + quantity;
+    let key = storageRead(storageKey);
+    if (!key) {
+      key = typeof crypto !== "undefined" && "randomUUID" in crypto
+        ? crypto.randomUUID()
+        : "stock-" + Date.now() + "-" + Math.random().toString(16).slice(2);
+      storageWrite(storageKey, key);
+    }
+    const result = await request<{ skuId: string; warehouseId: string; quantity: number; replayed: boolean }>(
+      `/seller/skus/${encodeURIComponent(skuId)}/stock-receipts`,
+      { method: "POST", headers: { "Idempotency-Key": key }, body: JSON.stringify({ warehouseId, quantity }) },
+      "seller",
+    );
+    try { window.localStorage.removeItem(storageKey); } catch { /* ignore */ }
+    return result;
+  },
+};
