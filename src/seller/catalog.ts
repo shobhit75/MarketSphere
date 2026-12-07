@@ -272,7 +272,7 @@ export async function getSellerProduct(db: DbExecutor, sellerId: string, product
 }
 
 async function insertSku(
-  trx: Transaction<Database>,
+  trx: DbExecutor,
   sellerId: string,
   productId: string,
   input: SellerSkuInput,
