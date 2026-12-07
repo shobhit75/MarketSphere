@@ -95,9 +95,9 @@ For Python service tests:
     cd services/processing
     python -m pytest
 
-## Current scaffold boundary
+## Current implementation boundary
 
-The API, worker, web app and FastAPI service are runnable foundations with health/readiness endpoints. Marketplace REST resources, payment/shipping providers, pricing/feed algorithms and recommendation logic are added assessment-by-assessment; they are not represented as completed integrations by this scaffold.
+The Express API now includes public catalog discovery, customer cart/checkout/order reads, seller-owned catalog and SKU management, and idempotent stock receipts. Checkout remains payment-provider neutral. The web app is still a scaffold; the separate Assessment 01 UI PR uses an in-memory mock API and is not merged into this SQL-backed API path. Payment/shipping providers, pricing/feed algorithms, recommendations, authentication and remaining marketplace workflows are still assessment work.
 
 Never commit .env, API credentials, real customer data or payment credentials. Use synthetic records and provider sandboxes.
 
@@ -113,3 +113,19 @@ Run the checkout/inventory integration tests against a disposable PostgreSQL dat
     npm test
 
 The checkout transaction creates a pending order, allocates stock across warehouses, writes reservations and stock movements, and converts the cart atomically. Payment initiation is deliberately not simulated.
+
+
+## Seller catalog and stock receipt API
+
+Seller routes use `X-Demo-Seller-ID` only when `DEMO_AUTH_ENABLED=true` and `NODE_ENV` is not `production`. The middleware verifies the seller exists and is active. This is a development identity adapter, not authentication.
+
+Implemented endpoints:
+
+- `GET /api/v1/seller/warehouses`
+- `GET /api/v1/seller/products`
+- `POST /api/v1/seller/products`
+- `PATCH /api/v1/seller/products/:productId`
+- `POST /api/v1/seller/products/:productId/skus`
+- `POST /api/v1/seller/skus/:skuId/stock-receipts`
+
+See [docs/07-seller-catalog-stock-api.md](docs/07-seller-catalog-stock-api.md) for request examples, ownership rules and receipt idempotency behavior. Run the PostgreSQL and Express integration suite with `npm test`.

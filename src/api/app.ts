@@ -6,10 +6,12 @@ import { sql, type Kysely } from 'kysely';
 import type { Database } from '../database/types.js';
 import { DomainError } from '../inventory/reservations.js';
 import { requireCustomer } from './middleware/demo-customer.js';
+import { requireSeller } from './middleware/demo-seller.js';
 import { catalogRouter } from './routes/catalog.js';
 import { cartRouter } from './routes/cart.js';
 import { checkoutRouter } from './routes/checkout.js';
 import { ordersRouter } from './routes/orders.js';
+import { sellerRouter } from './routes/seller.js';
 
 export function createApp(db: Kysely<Database>) {
   const app = express();
@@ -87,6 +89,7 @@ export function createApp(db: Kysely<Database>) {
   app.use('/api/v1/cart', requireCustomer, cartRouter(db));
   app.use('/api/v1/checkout', requireCustomer, checkoutRouter(db));
   app.use('/api/v1/orders', requireCustomer, ordersRouter(db));
+  app.use('/api/v1/seller', requireSeller(db), sellerRouter(db));
 
   app.use((_req, res) => {
     res.status(404).json({
@@ -109,11 +112,14 @@ export function createApp(db: Kysely<Database>) {
       'ITEM_NOT_SELLABLE',
       'MIXED_CURRENCY',
       'CART_ALREADY_CHECKED_OUT',
+      'SKU_CODE_TAKEN',
+      'IDEMPOTENCY_CONFLICT',
+      'INVENTORY_LIMIT_REACHED',
     ]);
     const statusCode = isInvalidJson
       ? 400
       : domainError
-        ? (conflictCodes.has(domainError.code) ? 409 : domainError.code === 'RESERVATION_NOT_FOUND' ? 404 : 400)
+        ? (conflictCodes.has(domainError.code) ? 409 : ['RESERVATION_NOT_FOUND', 'SELLER_RESOURCE_NOT_FOUND', 'WAREHOUSE_NOT_FOUND'].includes(domainError.code) ? 404 : 400)
         : 500;
 
     if (!isInvalidJson && !domainError) {
