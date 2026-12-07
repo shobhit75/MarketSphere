@@ -49,7 +49,7 @@ PostgreSQL is the marketplace system of record. Express is the only service that
 
 ## Failure behavior
 
-- A FastAPI timeout or unavailable service must not create a partially written order, stock movement or settlement. Express either uses a documented deterministic fallback (recommendation only) or fails the relevant calculation request safely.
+- A FastAPI timeout or unavailable service must not create a partially written order, stock movement or settlement. Express fails the relevant quote/feed/recommendation request safely with a bounded 502/504 response. The recommendation algorithm's popularity fallback applies only when eligible candidates do not match the supplied category signals; it is not an outage fallback.
 - A late successful payment after the reservation has expired is rejected and the database transaction rolls back the webhook event and payment/order updates. A real provider integration must design a provider-specific compensating-refund/reconciliation path for this case.
 - Redis is not authoritative. A Redis outage may pause background processing, but it must not corrupt inventory/order/payment records. Due reservations remain active in PostgreSQL and are eligible for a later scan after Redis recovers.
 - Database transactions and unique constraints remain the final protection against duplicate business effects.

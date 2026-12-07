@@ -25,6 +25,13 @@ All monetary values are integer minor units. One basis point is 0.01%; 1000 bps 
 
 The service returns each line's breakdown, subtotal, discount, shipping, total and a deterministic SHA-256-derived quote ID. Duplicate SKU lines, invalid currency, out-of-range values and totals beyond signed 64-bit minor-unit range are rejected. The quote ID identifies the exact input; it is not a reservation or payment ID.
 
+## Express orchestration
+
+- `POST /api/v1/checkout/quote` requires the customer identity adapter, reads the active cart and current SKU prices from PostgreSQL, rejects mixed currencies and sends the lines to `/pricing/quote`. The browser cannot submit unit prices, discounts or shipping values. The quote is read-only and is not a price lock; checkout still re-reads authoritative cart/SKU data in its own transaction.
+- `GET /api/v1/catalog/feed` reads active products, SKUs and available inventory from PostgreSQL, chooses one representative SKU per product (cheapest in-stock variant, or cheapest variant when all are out of stock), then calls `/feed/rank`. Currency is a single requested currency (INR by default). Candidate batches are capped at 500 products.
+- Popularity is currently sent as zero because click/order event analytics are not implemented. Search-name relevance is a deterministic Express-side input feature, not a learned model.
+- Express communicates with FastAPI using `PROCESSING_SERVICE_URL` (Compose DNS `http://processing:8000`) and `PROCESSING_TIMEOUT_MS`. Timeouts return 504; unavailable or invalid upstream responses return a sanitized 502. Processing failure does not write commerce state.
+
 ## POST /feed/rank
 
 The caller supplies up to 500 candidate products with product ID, category, price, available quantity, relevance score, popularity score and age in days.

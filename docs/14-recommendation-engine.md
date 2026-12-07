@@ -27,6 +27,12 @@ Each response includes a short machine-readable reason, score, rank and ranking 
 
 If none of the eligible candidates matches either preferred or recently viewed categories, the service uses popular-availability-fallback-v1: popularity contributes 80% and in-stock availability 20%. Hard filters still apply. This ensures an empty profile match does not cause a random or out-of-stock recommendation.
 
+## Express orchestration
+
+`POST /api/v1/catalog/recommendations` requires the customer identity adapter. Express loads up to 500 current catalog candidates from PostgreSQL, selecting the cheapest in-stock SKU for each product (or the cheapest SKU if all variants are out of stock). It sends category, price and available stock to FastAPI, then enriches ranked product IDs with the selected SKU details. The caller may submit bounded preferred/recent category signals, excluded product IDs, currency, price ceiling and result limit; the endpoint does not currently read or persist a customer profile or event history.
+
+The processing client uses an internal service URL and bounded timeout. An upstream failure returns a sanitized gateway error; no database state is changed.
+
 ## Boundaries
 
 - This is a deterministic baseline, not machine learning.
