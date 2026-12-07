@@ -8,14 +8,14 @@ The Clerk SDK is optional in local development while its environment keys are bl
 
 ## Email-code flow
 
-1. A visitor selects **Sign in** or **Create account** and enters an email address.
-2. Sign in uses Clerk's email-code sign-in flow. Create account creates a Clerk sign-up and sends Clerk's email verification code.
-3. The visitor enters the code; Clerk verifies it and finalizes the browser session.
+1. A visitor enters an email address and selects **Send OTP**.
+2. The frontend starts Clerk's `signUpIfMissing` email-code flow, so it can handle sign-in and new account creation without revealing whether the email is already registered.
+3. The visitor enters the six-digit code. Existing users complete sign-in; a verified new user is transferred to Clerk sign-up and completes the account.
 4. The frontend gets a Clerk session token and calls `POST /api/v1/auth/bootstrap`.
 5. The API independently verifies the token, retrieves the user from Clerk's Backend API, and requires the primary email address to have `verified` status.
 6. If the Clerk subject is not mapped yet, the API creates or matches a local customer row and inserts a `customer` role mapping. Existing seller and staff mappings are preserved. No role, party ID or user email supplied by the browser is trusted.
 
-A code is not sent until a real Clerk development application is selected and its keys are configured. Do not commit Clerk keys or tokens.
+The dedicated Clerk application **MarketSphere** has been created in the connected workspace. Its development instance is configured for email-code sign-in and sign-up, with password authentication disabled. The public publishable key and issuer are prefilled in `.env.example`. Add the instance's server secret key to your ignored local `.env` file before testing the complete API flow. Do not commit secret keys or session tokens.
 
 ## Runtime configuration
 
@@ -30,7 +30,7 @@ Configure these values from the **same Clerk application instance**:
 
 The backend uses Clerk's `verifyToken` with the secret key, exact issuer and authorized-party allow-list. Clerk's JWKS is resolved by the SDK; do not replace this with an unverified JWT decode or a client-supplied role. Production API startup fails when the secret key, issuer or trusted origin list is missing.
 
-For local Compose development, add the keys to the ignored local `.env` file. For production, store them as host secrets. Never place `CLERK_SECRET_KEY` in a `NEXT_PUBLIC_*` variable, Docker build argument, client bundle or source control. Only the publishable key belongs in the frontend build.
+For local Compose development, copy `.env.example` to `.env` and add `CLERK_SECRET_KEY` from the MarketSphere development instance's Clerk Dashboard API keys. The app ID is `app_3NA8ez5jA4VHbvKgzIvDy1Z70p3`; the development instance ID is `ins_3NA8f3h3bvD7TlQbuLG8diYVNrC`. For production, store them as host secrets. Never place `CLERK_SECRET_KEY` in a `NEXT_PUBLIC_*` variable, Docker build argument, client bundle or source control. Only the publishable key belongs in the frontend build.
 
 ## Database role mapping
 
@@ -107,7 +107,7 @@ The PostgreSQL auth tests cover Clerk JWT signatures, issuer mismatch, expiry, d
 
 ## Remaining security work
 
-- Select and configure the intended Clerk application instance and its environment keys.
+- Add the MarketSphere Clerk development secret to local/runtime secrets; configure a separate production Clerk instance and production domain before deployment.
 - Add audited operator workflows for seller/staff provisioning and role changes.
 - Add support, operations, finance and platform-admin routers with narrowly scoped permissions.
 - Add browser-session renewal/logout/revocation tests, auth rate limiting, abuse monitoring and production end-to-end tests.
