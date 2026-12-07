@@ -53,7 +53,12 @@ async function verifyClerkSessionToken(token: string): Promise<ClerkSessionClaim
       authorizedParties: parties,
       clockSkewInMs: 60_000,
     });
-    if (verification.errors || !verification.data) return null;
+    if (verification.errors || !verification.data) {
+      if (process.env.NODE_ENV === 'test') {
+        console.error('[test] Clerk JWT verification rejected token:', verification.errors?.map((error) => error.message));
+      }
+      return null;
+    }
 
     // The signature, issuer and authorized party are verified by Clerk above.
     // Narrow the SDK's generic payload to the claims this API relies on.
