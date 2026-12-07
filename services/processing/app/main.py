@@ -7,6 +7,7 @@ from pydantic import BaseModel
 
 from .feed import FeedRankInput, FeedRankResult, rank_feed
 from .pricing import PriceQuoteInput, PriceQuoteResult, calculate_quote
+from .recommendations import RecommendationInput, RecommendationResult, recommend
 
 app = FastAPI(
     title="MarketSphere Processing Service",
@@ -67,3 +68,8 @@ async def price_quote(request: PriceQuoteInput) -> PriceQuoteResult:
 @app.post("/feed/rank", response_model=FeedRankResult, tags=["feed"])
 async def rank_product_feed(request: FeedRankInput) -> FeedRankResult:
     return rank_feed(request)
+
+
+@app.post("/recommendations/rank", response_model=RecommendationResult, tags=["recommendations"])
+async def rank_recommendations(request: RecommendationInput) -> RecommendationResult:
+    return recommend(request)
