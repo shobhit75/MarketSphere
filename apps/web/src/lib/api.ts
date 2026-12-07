@@ -308,7 +308,187 @@ export interface Order {
   items?: OrderLine[];
 }
 
+export interface CatalogFeed {
+  currency: string;
+  returned: number;
+  rankingVersion: string;
+  candidateCount: number;
+  truncated: boolean;
+  items: Product[];
+}
+
+export interface RecommendationRequest {
+  preferredCategories?: string[];
+  recentlyViewedCategories?: string[];
+  excludedProductIds?: string[];
+  maxPriceMinor?: string;
+  currency?: string;
+  limit?: number;
+}
+
+interface ProcessingCatalogProduct {
+  id: string;
+  name: string;
+  description: string | null;
+  category: string;
+  sellerId: string;
+  sku: {
+    id: string;
+    code: string;
+    priceMinor: string;
+    currency: string;
+    availableQuantity: number;
+    attributes: Record<string, unknown>;
+  };
+}
+
+function mapProcessingProduct(product: ProcessingCatalogProduct): Product {
+  return {
+    id: product.id,
+    sellerId: product.sellerId,
+    sellerName: "Seller #" + product.sellerId,
+    name: product.name,
+    description: product.description,
+    category: product.category,
+    status: "active",
+    skus: [{
+      id: product.sku.id,
+      skuCode: product.sku.code,
+      label: attributeLabel(product.sku.attributes ?? {}, product.sku.code),
+      attributes: product.sku.attributes ?? {},
+      priceMinor: product.sku.priceMinor,
+      currency: product.sku.currency,
+      onHand: product.sku.availableQuantity,
+      reserved: 0,
+      available: product.sku.availableQuantity,
+    }],
+  };
+}
+
+export interface RecommendationResult {
+  currency: string;
+  returned: number;
+  fallbackUsed: boolean;
+  rankingVersion: string;
+  candidateCount: number;
+  truncated: boolean;
+  items: Array<{
+    rank: number;
+    scoreBps: number;
+    reason: string;
+    product: Product;
+  }>;
+}
+
+export interface CheckoutQuote {
+  quote_id: string;
+  currency: string;
+  lines: Array<{
+    sku_id: string;
+    quantity: number;
+    unit_price_minor: number;
+    subtotal_minor: number;
+    discount_minor: number;
+    total_minor: number;
+  }>;
+  subtotal_minor: number;
+  discount_minor: number;
+  shipping_minor: number;
+  total_minor: number;
+}
+
 export const api = {
+  catalogFeed: async (query: { category?: string; currency?: string; limit?: number } = {}): Promise<CatalogFeed> => {
+    const params = new URLSearchParams();
+    params.set("limit", String(Math.min(100, Math.max(1, query.limit ?? 100))));
+    if (query.category) params.set("category", query.category);
+    if (query.currency) params.set("currency", query.currency);
+    const result = await request<{
+      currency: string;
+      returned: number;
+      rankingVersion: string;
+      candidateCount: number;
+      truncated: boolean;
+      items: Array<{
+        rank: number;
+        scoreBps: number;
+        product: {
+          id: string;
+          name: string;
+          description: string | null;
+          category: string;
+          sellerId: string;
+          sku: {
+            id: string;
+            code: string;
+            priceMinor: string;
+            currency: string;
+            availableQuantity: number;
+            attributes: Record<string, unknown>;
+          };
+        };
+      }>;
+    }>(`/catalog/feed?${params}`);
+
+    return {
+      ...result,
+      items: result.items.map(({ product }) => ({
+        id: product.id,
+        sellerId: product.sellerId,
+        sellerName: "Seller #" + product.sellerId,
+        name: product.name,
+        description: product.description,
+        category: product.category,
+        status: "active",
+        skus: [{
+          id: product.sku.id,
+          skuCode: product.sku.code,
+          label: attributeLabel(product.sku.attributes ?? {}, product.sku.code),
+          attributes: product.sku.attributes ?? {},
+          priceMinor: product.sku.priceMinor,
+          currency: product.sku.currency,
+          onHand: product.sku.availableQuantity,
+          reserved: 0,
+          available: product.sku.availableQuantity,
+        }],
+      })),
+    };
+  },
+
+  recommendations: async (input: RecommendationRequest = {}): Promise<RecommendationResult> => {
+    const result = await request<Omit<RecommendationResult, "items"> & {
+      items: Array<{
+        rank: number;
+        scoreBps: number;
+        reason: string;
+        product: ProcessingCatalogProduct;
+      }>;
+    }>(
+      "/catalog/recommendations",
+      json("POST", {
+        preferredCategories: input.preferredCategories ?? [],
+        recentlyViewedCategories: input.recentlyViewedCategories ?? [],
+        excludedProductIds: input.excludedProductIds ?? [],
+        ...(input.maxPriceMinor === undefined ? {} : { maxPriceMinor: input.maxPriceMinor }),
+        ...(input.currency === undefined ? {} : { currency: input.currency }),
+        limit: input.limit ?? 8,
+      }),
+      "customer",
+    );
+
+    return {
+      ...result,
+      items: result.items.map((item) => ({
+        ...item,
+        product: mapProcessingProduct(item.product),
+      })),
+    };
+  },
+
+  checkoutQuote: () =>
+    request<CheckoutQuote>("/checkout/quote", { method: "POST" }, "customer"),
+
+
   products: async (query: ProductQuery = {}): Promise<{ items: Product[]; page: number; limit: number; returned: number }> => {
     const params = new URLSearchParams();
     params.set("page", String(query.page ?? 1));

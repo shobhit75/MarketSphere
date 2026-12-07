@@ -4,12 +4,12 @@ This file tracks implementation evidence against the fifteen mandatory exercises
 
 | Assessment | Scope | Current evidence / status |
 |---|---|---|
-| 01 | Storefront and seller UI | Customer catalog/product/cart/checkout/order pages and seller catalog/inventory/returns/commission ledger pages call Express directly; production auth and E2E evidence remain |
+| 01 | Storefront and seller UI | Customer catalog/product/cart/checkout/order pages and seller catalog/inventory/returns/commission ledger pages call Express directly; featured feed, category recommendation controls and server-side checkout quote are wired to Express; production auth and E2E evidence remain |
 | 02 | Commerce backend APIs | Public catalog, customer cart/checkout/order reads, seller-owned product/SKU APIs, stock receipts, sandbox payment and customer returns/seller restock and sandbox refund endpoints; promotions, production PSP refunds, reviews and payout settlement execution remain |
 | 03 | Commerce database model | Core migrations plus checkout-cart binding, payment webhook/charge uniqueness and commission/refund ledger schema; SQL-first schema and constraints documented |
 | 04 | Marketplace security | Seller ownership is enforced in data access; customer/seller identity adapters are development-only; production authentication, RBAC, upload security and rate limits remain |
 | 05 | Python pricing/feed engine | FastAPI pricing quote and weighted feed ranking endpoints with integer arithmetic, deterministic ordering and validation tests; Express cart quote and live catalog feed orchestration use PostgreSQL-sourced prices/stock; popularity signals remain unavailable |
-| 06 | Recommendation service | FastAPI category-affinity ranking with recent-category signals, hard filters, stable ordering and popularity fallback; Express supplies live catalog candidates and bounded request-supplied preference signals; persisted user-signal retrieval and event tracking remain |
+| 06 | Recommendation service | FastAPI category-affinity ranking with recent-category signals, hard filters, stable ordering and popularity fallback; Express supplies live catalog candidates and bounded request-supplied preference signals; the storefront exposes category-focused recommendations; persisted user-signal retrieval and event tracking remain |
 | 07 | Inventory reservation engine | Atomic reserve/commit/release/expiry, transactional checkout and payment commit, append-only movements and concurrency/idempotency tests |
 | 08 | Third-party integrations | Local HMAC-signed charge/refund simulator, webhook deduplication and commission accrual/reversal ledger implemented; real payment/shipping/email/object-storage provider integrations remain |
 | 09 | Docker marketplace environment | Compose stack for web, API, processing, worker, PostgreSQL and Redis with health checks |

@@ -3,8 +3,25 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type ProductQuery } from "./api";
 
-export const useProducts = (query: ProductQuery) =>
-  useQuery({ queryKey: ["products", query], queryFn: () => api.products(query) });
+export const useProducts = (query: ProductQuery, enabled = true) =>
+  useQuery({ queryKey: ["products", query], queryFn: () => api.products(query), enabled });
+
+export const useCatalogFeed = (category?: string, enabled = true) =>
+  useQuery({
+    queryKey: ["catalog-feed", category ?? "all"],
+    queryFn: () => api.catalogFeed({ category, limit: 100 }),
+    enabled,
+    staleTime: 30_000,
+  });
+
+export const useCheckoutQuote = (enabled = true, cartFingerprint = "default") =>
+  useQuery({
+    queryKey: ["checkout-quote", cartFingerprint],
+    queryFn: api.checkoutQuote,
+    enabled,
+    staleTime: 5_000,
+    retry: false,
+  });
 
 export const useCategories = () =>
   useQuery({ queryKey: ["categories"], queryFn: api.categories, staleTime: 60_000 });
