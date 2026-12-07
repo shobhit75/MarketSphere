@@ -9,14 +9,14 @@ This file tracks implementation evidence against the fifteen mandatory exercises
 | 03 | Commerce database model | Core migrations plus checkout-cart binding, payment webhook/charge uniqueness and commission/refund ledger schema; SQL-first schema and constraints documented |
 | 04 | Marketplace security | Seller ownership is enforced in data access; customer/seller identity adapters are development-only; production authentication, RBAC, upload security and rate limits remain |
 | 05 | Python pricing/feed engine | FastAPI pricing quote and weighted feed ranking endpoints with integer arithmetic, deterministic ordering and validation tests; Express integration and live catalog retrieval remain |
-| 06 | Recommendation service | Not implemented; personalized candidate generation, user signals and fallback remain |
+| 06 | Recommendation service | FastAPI category-affinity ranking with recent-category signals, hard filters, stable ordering and popularity fallback; Express orchestration and live user-signal retrieval remain |
 | 07 | Inventory reservation engine | Atomic reserve/commit/release/expiry, transactional checkout and payment commit, append-only movements and concurrency/idempotency tests |
 | 08 | Third-party integrations | Local HMAC-signed charge/refund simulator, webhook deduplication and commission accrual/reversal ledger implemented; real payment/shipping/email/object-storage provider integrations remain |
 | 09 | Docker marketplace environment | Compose stack for web, API, processing, worker, PostgreSQL and Redis with health checks |
 | 10 | Git collaboration and reviews | Branch/PR workflow and review templates present; branch protection evidence remains |
 | 11 | Marketplace CI/CD | CI for backend/web type checks, database, Python and Compose build/smoke validation; deployment/promotion/rollback remain |
 | 12 | Commerce test suite | Database constraints, inventory/checkout concurrency, seller receipts, reservation expiry, payment event replay/stock commit, return quantity/restock, sandbox refund and commission reversal tests |
-| 13 | API documentation | Checkout, seller catalog/stock, storefront, expiry-worker, sandbox payment/refund, seller commission and Python pricing/feed notes; generated OpenAPI and Postman collection remain |
+| 13 | API documentation | Checkout, seller catalog/stock, storefront, expiry-worker, sandbox payment/refund, seller commission, Python pricing/feed and recommendation notes; generated OpenAPI and Postman collection remain |
 | 14 | Marketplace deployment | Not implemented |
 | 15 | Incident simulation | Not implemented |
 
@@ -69,3 +69,12 @@ The payment flow is a deterministic local simulator; no external PSP is connecte
 - The processing service receives candidate values from its caller and does not fetch or mutate PostgreSQL records. Express remains the source of truth.
 - Request bounds, duplicate IDs/SKUs, invalid currency, integer overflow, category filtering, out-of-stock filtering and ranking determinism are covered by tests.
 - Personalized recommendations and Express-to-processing orchestration remain separate work.
+
+
+## Recommendation service evidence
+
+- POST /recommendations/rank accepts caller-provided candidates and bounded preference/recent-category signals.
+- Hard filters (excluded product IDs, price ceiling and in-stock-only) run before ranking.
+- category-affinity-v1 weights preferred category 40%, recent category 30%, popularity 20% and availability 10%.
+- When no eligible candidate matches the supplied category profile, popular-availability-fallback-v1 ranks by popularity and availability.
+- The service is stateless and does not fetch customer history or write PostgreSQL. Express must provide consent-appropriate signals and fresh candidate data.

@@ -16,6 +16,7 @@ Multi-vendor commerce, inventory and order platform for the Orion LMS Project 04
 | src/returns | Customer return requests, seller review/receipt and optional inventory restock |
 | services/processing/app/pricing.py | Deterministic integer-minor-unit price quote calculation |
 | services/processing/app/feed.py | Deterministic weighted catalog-feed ranking |
+| services/processing/app/recommendations.py | Category-affinity recommendations with popularity fallback |
 | src/worker | BullMQ worker; scheduled reservation expiry processing |
 | services/processing | FastAPI bounded pricing/feed/recommendation computation |
 | packages/contracts | Shared service health and TypeScript contracts |
@@ -96,7 +97,7 @@ Seller:
 - `POST /api/v1/seller/returns/:returnId/receive`
 - `GET /api/v1/seller/commissions`
 
-See `docs/06-checkout-flow.md`, `docs/07-seller-catalog-stock-api.md`, `docs/09-reservation-expiry-worker.md` and `docs/10-sandbox-payment-lifecycle.md` and `docs/11-returns-restock-lifecycle.md` and `docs/12-seller-commission-statement.md` and `docs/13-pricing-feed-engine.md` for contracts and invariants.
+See `docs/06-checkout-flow.md`, `docs/07-seller-catalog-stock-api.md`, `docs/09-reservation-expiry-worker.md` and `docs/10-sandbox-payment-lifecycle.md` and `docs/11-returns-restock-lifecycle.md` and `docs/12-seller-commission-statement.md` and `docs/13-pricing-feed-engine.md` and `docs/14-recommendation-engine.md` for contracts and invariants.
 
 ## Validation
 
@@ -107,7 +108,7 @@ See `docs/06-checkout-flow.md`, `docs/07-seller-catalog-stock-api.md`, `docs/09-
     cd services/processing
     python -m pytest
 
-The PostgreSQL test suite covers checkout, seller ownership/receipts, reservation expiry, sandbox charge/refund, commission accrual/reversal, seller commission statement isolation, and customer returns with seller review/restock. FastAPI tests cover deterministic pricing quotes, weighted feed ranking, input validation and health checks. The Docker Compose CI job builds the Next.js app, starts the complete stack, and smoke-tests the web/API/processing endpoints.
+The PostgreSQL test suite covers checkout, seller ownership/receipts, reservation expiry, sandbox charge/refund, commission accrual/reversal, seller commission statement isolation, and customer returns with seller review/restock. FastAPI tests cover deterministic pricing quotes, weighted feed ranking, category-affinity recommendations, popularity fallback, hard filters, input validation and health checks. The Docker Compose CI job builds the Next.js app, starts the complete stack, and smoke-tests the web/API/processing endpoints.
 
 ## Explicit limitations
 
