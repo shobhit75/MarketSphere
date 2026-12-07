@@ -157,7 +157,7 @@ function parsePositiveId(value: string | number, label: string): string {
   return id;
 }
 
-function parseReceipt(input: unknown): { warehouseId: string; quantity: number; idempotencyKey: string } {
+function parseReceipt(input: unknown): { warehouseId: string; quantity: number } {
   const body = asObject(input);
   const warehouseId = parsePositiveId(String(body.warehouseId ?? ''), 'warehouseId');
   if (!Number.isSafeInteger(body.quantity) || Number(body.quantity) < 1 || Number(body.quantity) > 100_000) {
