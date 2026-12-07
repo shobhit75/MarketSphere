@@ -109,7 +109,7 @@ See `docs/06-checkout-flow.md`, `docs/07-seller-catalog-stock-api.md`, `docs/09-
 
 ## Validation
 
-    npm install
+    npm ci
     npm run typecheck
     npm run typecheck:web
     npm test
