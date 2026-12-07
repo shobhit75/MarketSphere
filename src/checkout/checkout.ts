@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { sql, type Kysely, type Transaction } from 'kysely';
 import type { Database } from '../database/types.js';
 import {
@@ -247,8 +248,9 @@ export async function checkoutCart(
               skuId: line.skuId,
               warehouseId: warehouse.warehouse_id,
               quantity: allocation,
-              idempotencyKey:
-                input.idempotencyKey + ':sku:' + line.skuId + ':warehouse:' + warehouse.warehouse_id,
+              idempotencyKey: createHash('sha256')
+                .update(input.idempotencyKey + ':sku:' + line.skuId + ':warehouse:' + warehouse.warehouse_id)
+                .digest('hex'),
               ttlSeconds: RESERVATION_TTL_SECONDS,
               orderId: insertedOrder.id,
             });
