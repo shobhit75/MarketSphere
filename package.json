@@ -4,8 +4,13 @@
   "private": true,
   "type": "module",
   "description": "MarketSphere multi-vendor marketplace monorepo",
-  "engines": { "node": ">=22.0.0" },
-  "workspaces": ["apps/web", "packages/contracts"],
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "workspaces": [
+    "apps/web",
+    "packages/contracts"
+  ],
   "scripts": {
     "dev:api": "tsx watch src/api/index.ts",
     "start:api": "tsx src/api/index.ts",
@@ -33,7 +38,8 @@
     "ioredis": "^5.7.0",
     "kysely": "^0.29.9",
     "pg": "^8.23.1",
-    "tsx": "^4.20.5"
+    "tsx": "^4.20.5",
+    "@clerk/backend": "^3.36.0"
   },
   "devDependencies": {
     "@types/cors": "^2.8.19",
