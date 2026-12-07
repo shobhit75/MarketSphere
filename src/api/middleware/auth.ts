@@ -52,17 +52,24 @@ async function verifyClerkSessionToken(token: string): Promise<ClerkSessionClaim
       issuer,
       authorizedParties: parties,
       clockSkewInMs: 60_000,
-    });
-    if (verification.errors || !verification.data) {
-      if (process.env.NODE_ENV === 'test') {
-        console.error('[test] Clerk JWT verification result:', verification);
-      }
+    }) as unknown;
+
+    // @clerk/backend 3.36.x returns the verified claims directly. Newer SDK
+    // releases wrap them in { data, errors }; accept either documented shape.
+    let verifiedPayload: unknown = verification;
+    if (verification !== null && typeof verification === 'object'
+      && ('data' in verification || 'errors' in verification)) {
+      const result = verification as { data?: unknown; errors?: unknown };
+      if (result.errors || !result.data) return null;
+      verifiedPayload = result.data;
+    }
+    if (verifiedPayload === null || typeof verifiedPayload !== 'object' || Array.isArray(verifiedPayload)) {
       return null;
     }
 
     // The signature, issuer and authorized party are verified by Clerk above.
     // Narrow the SDK's generic payload to the claims this API relies on.
-    const claims = verification.data as unknown as Record<string, unknown>;
+    const claims = verifiedPayload as Record<string, unknown>;
     const sub = claims.sub;
     const iss = claims.iss;
     const exp = claims.exp;
