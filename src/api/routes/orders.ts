@@ -1,10 +1,57 @@
 import { Router } from 'express';
-import type { Kysely } from 'kysely';
+import { sql, type Kysely } from 'kysely';
 import type { Database } from '../../database/types.js';
 import { InvalidRequestError } from '../../inventory/reservations.js';
 
+function parsePage(value: unknown, fallback: number, max: number): number {
+  if (value === undefined) return fallback;
+  const parsed = Number(value);
+  if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > max) {
+    throw new InvalidRequestError('Pagination values must be positive integers within the allowed range');
+  }
+  return parsed;
+}
+
 export function ordersRouter(db: Kysely<Database>): Router {
   const router = Router();
+
+  // Customer-scoped order history. Ownership is part of the SQL predicate,
+  // not a frontend filter, so one customer cannot enumerate another's orders.
+  router.get('/', async (req, res) => {
+    const limit = parsePage(req.query.limit, 20, 100);
+    const page = parsePage(req.query.page, 1, 1_000_000);
+    const customerId = String(res.locals.customerId);
+
+    const rows = await db
+      .selectFrom('orders')
+      .leftJoin('order_items', 'order_items.order_id', 'orders.id')
+      .select([
+        'orders.id as id',
+        'orders.status as status',
+        'orders.currency as currency',
+        'orders.total_minor as totalMinor',
+        'orders.created_at as createdAt',
+        sql<number>`count(order_items.id)::integer`.as('itemCount'),
+      ])
+      .where('orders.customer_id', '=', customerId)
+      .groupBy([
+        'orders.id',
+        'orders.status',
+        'orders.currency',
+        'orders.total_minor',
+        'orders.created_at',
+      ])
+      .orderBy('orders.created_at', 'desc')
+      .orderBy('orders.id', 'desc')
+      .limit(limit)
+      .offset((page - 1) * limit)
+      .execute();
+
+    res.status(200).json({
+      data: rows,
+      pagination: { page, limit, returned: rows.length },
+    });
+  });
 
   router.get('/:orderId', async (req, res) => {
     if (!/^[1-9]\d{0,18}$/.test(req.params.orderId)) {

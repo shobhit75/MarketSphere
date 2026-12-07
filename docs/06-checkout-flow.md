@@ -10,7 +10,7 @@
 | PUT | /api/v1/cart/items | Set a SKU quantity in the active cart |
 | DELETE | /api/v1/cart/items/:skuId | Remove a SKU from the active cart |
 | POST | /api/v1/checkout | Convert an active cart into a pending order and reserve stock |
-| GET | /api/v1/orders/:orderId | Read an order owned by the authenticated customer |
+| GET | /api/v1/orders | List the authenticated customer's orders with pagination |\n| GET | /api/v1/orders/:orderId | Read an order owned by the authenticated customer |
 
 ## Local identity adapter
 
@@ -53,3 +53,10 @@ The test suite verifies idempotent checkout, stock-shortage rollback and two cus
 - Reservation expiry is persisted; the periodic expiry worker/queue handler is subsequent implementation work.
 - Discount redemption, shipping selection, address capture, tax and delivery estimates are subsequent API work.
 - Authentication in this slice is explicitly development-only.
+
+
+## Order history
+
+`GET /api/v1/orders?page=1&limit=20` returns only the authenticated customer's orders. The customer ownership constraint is applied in SQL, and the response includes item-line counts. It does not expose another customer's order IDs or details.
+
+The storefront calls this endpoint for the Orders page. Payment initiation and shipment tracking remain unavailable until the corresponding domain workflows are implemented.

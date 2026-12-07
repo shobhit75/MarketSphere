@@ -6,24 +6,24 @@ Multi-vendor commerce, inventory and order platform for the Orion LMS Project 04
 
 | Path | Responsibility |
 |---|---|
-| apps/web | Next.js customer storefront and seller/admin UI |
+| apps/web | Next.js storefront and seller workspace; talks to Express over HTTP |
 | src/api | Express REST API; authoritative marketplace business boundary |
-| src/database and migrations | Kysely queries/types and SQL-first PostgreSQL schema |
-| src/inventory | Inventory reservation domain logic |
-| src/worker | BullMQ background worker process |
-| services/processing | FastAPI processing service for pricing/feed calculations and recommendations |
-| packages/contracts | Shared TypeScript contracts |
+| src/database and migrations | Kysely typed queries and SQL-first PostgreSQL schema |
+| src/inventory | Atomic stock reservation, release and append-only ledger |
+| src/seller | Seller product/SKU and stock receipt domain services |
+| src/checkout | Transactional cart-to-order checkout |
+| src/worker | BullMQ background worker |
+| services/processing | FastAPI bounded pricing/feed/recommendation computation |
+| packages/contracts | Shared service health and TypeScript contracts |
 | compose.yaml | Local multi-service environment |
 
 ## Architecture decisions
 
-- PostgreSQL is the system of record. SQL migrations managed by node-pg-migrate are the schema source of truth; Kysely is the typed query layer.
+- PostgreSQL is the system of record. Numbered SQL migrations managed by node-pg-migrate are authoritative; Kysely is the typed query layer.
 - Express owns customers, sellers, catalog, stock, carts, orders, payments, refunds and settlement records.
-- FastAPI is a bounded computation service. It receives validated inputs and returns deterministic pricing/feed calculations or recommendation results. It does not own or write authoritative marketplace records.
+- FastAPI is a bounded computation service and does not write authoritative commerce records.
 - Redis backs BullMQ jobs and non-authoritative caching.
-- The worker is a separate process from the HTTP API so it can scale and restart independently.
-
-See docs/05-service-boundaries.md for service ownership and failure behavior, and docs/02-architecture-decisions.md for existing technology decisions.
+- The web UI uses TanStack Query and calls Express endpoints. It does not host a parallel mock API or authoritative business state.
 
 ## Local setup with Docker Compose
 
@@ -33,94 +33,46 @@ Prerequisites: Docker Engine/Desktop with the Compose plugin.
     docker compose config
     docker compose up --build
 
-Open these local endpoints:
-
+Open:
 - Storefront: http://localhost:3000
 - Express API readiness: http://localhost:4000/api/v1/health/ready
-- FastAPI health: http://localhost:8000/health/ready
-- FastAPI interactive docs: http://localhost:8000/docs
+- FastAPI docs: http://localhost:8000/docs
 
-Compose starts PostgreSQL and Redis, runs the SQL migrations once, then starts the API, worker, processing service and web app. Database and Redis ports are bound to 127.0.0.1 for local development.
+The Compose stack starts PostgreSQL and Redis, runs SQL migrations, then starts Express, BullMQ worker, FastAPI and Next.js. PostgreSQL and Redis ports are bound to localhost.
 
-Useful commands:
+Stop without deleting local data:
 
-    docker compose ps
-    docker compose logs -f api worker processing web
-    docker compose logs -f migrate
     docker compose down
+
+To remove local database and Redis volumes (destructive to local data):
+
     docker compose down -v
 
-The last command deletes local database and Redis volumes. Do not use it when you need to retain local data.
+## Seed data and demo identities
 
-## Local development without Compose
+After migrations, run:
 
-Use Node.js 22+ and Python 3.12+. Start PostgreSQL and Redis locally, then set the connection URLs in .env.
+    npm run seed
 
-    npm install
+Seeded local development identities:
+- Customer demo: `X-Demo-Customer-ID: 1`
+- Seller demo: `X-Demo-Seller-ID: 1`
 
-The Express API and worker load .env through dotenv. The node-pg-migrate CLI reads DATABASE_URL from the process environment, so export it before running migrations.
+The web UI lets you choose customer or seller mode and change the demo record ID. These headers are enabled only when `NODE_ENV` is not `production` and `DEMO_AUTH_ENABLED=true`. They are not authentication. Production routes return 401 until JWT/session identity and RBAC are implemented. Do not expose the development Compose environment to the public internet.
 
-PowerShell:
+## API slices currently available
 
-    $env:DATABASE_URL = "postgresql://marketsphere:marketsphere_local_dev_only_change_me@localhost:5432/marketsphere"
-    npm run migrate:up
-    npm run dev:api
+Customer:
+- `GET /api/v1/catalog/products`
+- `GET /api/v1/catalog/products/:productId`
+- `GET /api/v1/cart`
+- `PUT /api/v1/cart/items`
+- `DELETE /api/v1/cart/items/:skuId`
+- `POST /api/v1/checkout`
+- `GET /api/v1/orders`
+- `GET /api/v1/orders/:orderId`
 
-Bash:
-
-    export DATABASE_URL='postgresql://marketsphere:marketsphere_local_dev_only_change_me@localhost:5432/marketsphere'
-    npm run migrate:up
-    npm run dev:api
-
-In separate terminals:
-
-    npm run dev:web
-    npm run dev:worker
-    cd services/processing
-    python -m venv .venv
-    python -m pip install -r requirements.txt
-    uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
-
-The first npm install refreshes package-lock.json for the new workspace packages and dependencies. Commit that generated lockfile before switching CI to npm ci.
-
-## Existing database and inventory work
-
-The migrations directory remains the schema source of truth. The existing inventory reservation implementation and its PostgreSQL concurrency/idempotency tests are retained. Run database tests only against a disposable database:
-
-    npm run typecheck
-    npm test
-
-For Python service tests:
-
-    cd services/processing
-    python -m pytest
-
-## Current implementation boundary
-
-The Express API now includes public catalog discovery, customer cart/checkout/order reads, seller-owned catalog and SKU management, and idempotent stock receipts. Checkout remains payment-provider neutral. The web app is still a scaffold; the separate Assessment 01 UI PR uses an in-memory mock API and is not merged into this SQL-backed API path. Payment/shipping providers, pricing/feed algorithms, recommendations, authentication and remaining marketplace workflows are still assessment work.
-
-Never commit .env, API credentials, real customer data or payment credentials. Use synthetic records and provider sandboxes.
-
-
-## Commerce API foundation
-
-The first API slice now includes public catalog discovery and customer-scoped cart, checkout and order-read routes. See [docs/06-checkout-flow.md](docs/06-checkout-flow.md) for request contracts and local examples.
-
-For local-only customer route testing, use `X-Demo-Customer-ID` when `DEMO_AUTH_ENABLED=true` and `NODE_ENV` is not production. This adapter is not authentication and is disabled in production. Replace it with JWT/session middleware before exposing customer routes.
-
-Run the checkout/inventory integration tests against a disposable PostgreSQL database:
-
-    npm test
-
-The checkout transaction creates a pending order, allocates stock across warehouses, writes reservations and stock movements, and converts the cart atomically. Payment initiation is deliberately not simulated.
-
-
-## Seller catalog and stock receipt API
-
-Seller routes use `X-Demo-Seller-ID` only when `DEMO_AUTH_ENABLED=true` and `NODE_ENV` is not `production`. The middleware verifies the seller exists and is active. This is a development identity adapter, not authentication.
-
-Implemented endpoints:
-
+Seller:
 - `GET /api/v1/seller/warehouses`
 - `GET /api/v1/seller/products`
 - `POST /api/v1/seller/products`
@@ -128,4 +80,24 @@ Implemented endpoints:
 - `POST /api/v1/seller/products/:productId/skus`
 - `POST /api/v1/seller/skus/:skuId/stock-receipts`
 
-See [docs/07-seller-catalog-stock-api.md](docs/07-seller-catalog-stock-api.md) for request examples, ownership rules and receipt idempotency behavior. Run the PostgreSQL and Express integration suite with `npm test`.
+See `docs/06-checkout-flow.md` and `docs/07-seller-catalog-stock-api.md` for contracts and invariants.
+
+## Validation
+
+    npm install
+    npm run typecheck
+    npm run typecheck:web
+    npm test
+    cd services/processing
+    python -m pytest
+
+The Docker Compose CI job also builds the Next.js app, starts the complete stack, and smoke-tests the web/API/processing endpoints.
+
+## Explicit limitations
+
+- Customer/seller demo identity headers are development-only; production authentication and RBAC are not implemented.
+- Checkout creates a pending order and a 15-minute inventory reservation. Shipping address capture, payment initiation/webhooks, and automated reservation expiry are not implemented yet.
+- Seller stock receipt adds inventory and appends a stock ledger event; stock adjustment/decrease and warehouse assignment workflows are not implemented.
+- Admin dashboards, seller approval, discounts, reviews, returns/refunds, shipping, settlements, pricing/feed processing and recommendations remain assessment work.
+- FastAPI is a service scaffold; its pricing/feed/recommendation algorithms are not claimed complete.
+- Use synthetic data and provider sandboxes only. Never submit real customer records or payment credentials.
