@@ -41,13 +41,14 @@ export function assertAuthenticationConfiguration(): void {
 
 async function verifyClerkSessionToken(token: string): Promise<ClerkSessionClaims | null> {
   const secretKey = process.env.CLERK_SECRET_KEY?.trim();
+  const jwtKey = process.env.CLERK_JWT_KEY?.trim();
   const issuer = process.env.CLERK_ISSUER?.trim();
   const parties = authorizedParties();
-  if (!secretKey || !issuer || parties.length === 0) return null;
+  if ((!secretKey && !jwtKey) || !issuer || parties.length === 0) return null;
 
   try {
     const claims = await verifyToken(token, {
-      secretKey,
+      ...(jwtKey ? { jwtKey } : { secretKey: secretKey! }),
       issuer,
       authorizedParties: parties,
       clockSkewInMs: 60_000,
