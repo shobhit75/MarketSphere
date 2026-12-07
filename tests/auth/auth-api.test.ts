@@ -180,6 +180,82 @@ describe('Clerk session authentication and RBAC', () => {
     }
   });
 
+
+  it('provisions one customer from a verified primary Clerk email and is idempotent', async () => {
+    const originalFetch = globalThis.fetch;
+    const clerkUserId = 'user_marketsphere_bootstrap';
+    const email = 'verified.buyer@example.com';
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const requestUrl = input instanceof Request ? input.url : String(input);
+      if (requestUrl.startsWith('https://api.clerk.com/v1/users/' + clerkUserId)) {
+        return new Response(JSON.stringify({
+          id: clerkUserId,
+          object: 'user',
+          first_name: 'Verified',
+          last_name: 'Buyer',
+          primary_email_address_id: 'idn_primary',
+          email_addresses: [{
+            id: 'idn_primary',
+            object: 'email_address',
+            email_address: email,
+            verification: { status: 'verified', strategy: 'email_code' },
+          }],
+          phone_numbers: [],
+          web3_wallets: [],
+          external_accounts: [],
+          public_metadata: {},
+          private_metadata: {},
+          unsafe_metadata: {},
+          created_at: Date.now(),
+          updated_at: Date.now(),
+        }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      return originalFetch(input, init);
+    }) as typeof fetch;
+
+    try {
+      const bearer = token(clerkUserId, { role: 'platform_admin', customerId: '999' });
+      const first = await fetch(baseUrl + '/api/v1/auth/bootstrap', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + bearer },
+      });
+      expect(first.status).toBe(200);
+      expect((await first.json()).data).toMatchObject({
+        subject: clerkUserId,
+        role: 'customer',
+        sellerId: null,
+        authMethod: 'clerk',
+      });
+
+      const second = await fetch(baseUrl + '/api/v1/auth/bootstrap', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + bearer },
+      });
+      expect(second.status).toBe(200);
+
+      const customers = await pool.query(
+        "SELECT id, email, full_name FROM customers WHERE lower(email) = lower($1)",
+        [email],
+      );
+      expect(customers.rowCount).toBe(1);
+      expect(customers.rows[0]).toMatchObject({ email, full_name: 'Verified Buyer' });
+
+      const identities = await pool.query(
+        "SELECT role, customer_id FROM auth_identities WHERE subject = $1",
+        [clerkUserId],
+      );
+      expect(identities.rowCount).toBe(1);
+      expect(identities.rows[0].role).toBe('customer');
+      expect(identities.rows[0].customer_id).toBe(customers.rows[0].id);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
   it('requires an active seller mapping and prevents staff roles using seller routes', async () => {
     const fixture = await seedBasics(pool, 1);
     await pool.query(
