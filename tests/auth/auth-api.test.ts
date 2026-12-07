@@ -10,12 +10,17 @@ import { newPool, resetDatabase, seedBasics } from '../helpers.js';
 
 const issuer = 'https://identity.marketsphere.test/';
 const audience = 'marketsphere-api';
-const signingKeys = generateKeyPairSync('rsa', { modulusLength: 2048 });
-const wrongKeys = generateKeyPairSync('rsa', { modulusLength: 2048 });
-const publicKeyBase64 = Buffer.from(
-  signingKeys.publicKey.export({ type: 'spki', format: 'pem' }).toString('utf8'),
-  'utf8',
-).toString('base64');
+const signingKeys = generateKeyPairSync('rsa', {
+  modulusLength: 2048,
+  publicKeyEncoding: { type: 'spki', format: 'pem' },
+  privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+});
+const wrongKeys = generateKeyPairSync('rsa', {
+  modulusLength: 2048,
+  publicKeyEncoding: { type: 'spki', format: 'pem' },
+  privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+});
+const publicKeyBase64 = Buffer.from(signingKeys.publicKey, 'utf8').toString('base64');
 
 describe('production access-token authentication and RBAC', () => {
   let pool: pg.Pool;
