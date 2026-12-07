@@ -1,0 +1,17 @@
+# Code owners are requested for review automatically on every pull request that
+# touches their paths. Combined with branch protection ("Require review from
+# Code Owners"), nothing here merges without an owner's approval.
+#
+# Add a second maintainer or reviewer here so that owner approval does not have
+# to come from the pull request's own author.
+
+*                   @shobhit75
+
+# Database changes are the riskiest to merge: always reviewed.
+/migrations/        @shobhit75
+/db/                @shobhit75
+/tests/db/          @shobhit75
+
+# Pipeline and repository policy
+/.github/           @shobhit75
+/docs/              @shobhit75
