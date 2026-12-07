@@ -272,6 +272,32 @@ export interface ReturnRecord {
   items: ReturnItem[];
 }
 
+export interface SellerCommissionBalance {
+  currency: string;
+  accruedMinor: string;
+  reversedMinor: string;
+  netMinor: string;
+}
+
+export interface SellerCommissionEntry {
+  id: string;
+  kind: "accrual" | "reversal";
+  orderItemId: string;
+  returnId: string | null;
+  orderId: string;
+  currency: string;
+  productName: string;
+  baseMinor: string;
+  rateBps: number;
+  amountMinor: string;
+  createdAt: string;
+}
+
+export interface SellerCommissionStatement {
+  balances: SellerCommissionBalance[];
+  entries: SellerCommissionEntry[];
+}
+
 export interface Order {
   id: string;
   status: "pending" | "confirmed" | "paid" | "cancelled" | "fulfilled";
@@ -436,6 +462,8 @@ export const api = {
       "customer",
     );
   },
+
+  sellerCommissions: () => request<SellerCommissionStatement>("/seller/commissions", {}, "seller"),
 
   sellerReturns: () => request<ReturnRecord[]>("/seller/returns", {}, "seller"),
 
