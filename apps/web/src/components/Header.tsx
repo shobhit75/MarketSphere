@@ -33,7 +33,7 @@ export function Header() {
 
   function saveIdentity() {
     const clean = identity.trim();
-    if (!/^[1-9]\\d{0,18}$/.test(clean)) return;
+    if (!/^[1-9]\d{0,18}$/.test(clean)) return;
     setDemoIdentity(role, clean);
     queryClient.clear();
   }
