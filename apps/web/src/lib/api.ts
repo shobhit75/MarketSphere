@@ -419,7 +419,11 @@ export interface CheckoutQuote {
 }
 
 export const api = {
-  authMe: () => request<AuthenticatedIdentity>("/auth/me", {}, "customer"),
+  authMe: (token?: string) => request<AuthenticatedIdentity>(
+    "/auth/me",
+    token ? { headers: { Authorization: `Bearer ${token}` } } : {},
+    token ? "none" : "customer",
+  ),
 
   bootstrapAuth: (token: string) =>
     request<AuthenticatedIdentity>("/auth/bootstrap", {
