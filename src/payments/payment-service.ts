@@ -114,7 +114,7 @@ function toIntent(row: {
 async function findPaymentByIdempotencyKey(db: DbExecutor, key: string) {
   return db
     .selectFrom('payments')
-    .select(['id', 'order_id', 'provider_ref', 'amount_minor', 'currency', 'status', 'kind'])
+    .select(['id', 'order_id', 'return_id', 'provider_ref', 'amount_minor', 'currency', 'status', 'kind'])
     .where('idempotency_key', '=', key)
     .executeTakeFirst();
 }
@@ -203,6 +203,169 @@ export async function createSandboxPaymentIntent(
     if (raced && raced.kind === 'charge' && raced.order_id === orderId) {
       return toIntent(raced, true);
     }
+    throw new IdempotencyConflictError();
+  });
+}
+
+
+async function recordSaleCommissionAccruals(trx: Transaction<Database>, orderId: string): Promise<void> {
+  const lines = await trx
+    .selectFrom('order_items')
+    .innerJoin('skus', 'skus.id', 'order_items.sku_id')
+    .innerJoin('products', 'products.id', 'skus.product_id')
+    .select([
+      'order_items.id as orderItemId',
+      'order_items.seller_id as sellerId',
+      'order_items.line_total_minor as lineTotalMinor',
+      'products.category as category',
+    ])
+    .where('order_items.order_id', '=', orderId)
+    .orderBy('order_items.id')
+    .execute();
+
+  for (const line of lines) {
+    const rule = await trx
+      .selectFrom('commission_rules')
+      .select('rate_bps')
+      .where((eb) => eb.or([
+        eb('seller_id', '=', line.sellerId),
+        eb('seller_id', 'is', null),
+      ]))
+      .where((eb) => eb.or([
+        eb('category', '=', line.category),
+        eb('category', 'is', null),
+      ]))
+      .where('effective_from', '<=', sql<Date>`current_date`)
+      .where((eb) => eb.or([
+        eb('effective_to', 'is', null),
+        eb('effective_to', '>', sql<Date>`current_date`),
+      ]))
+      .orderBy('seller_id', 'desc')
+      .orderBy('category', 'desc')
+      .orderBy('effective_from', 'desc')
+      .orderBy('id', 'desc')
+      .executeTakeFirst();
+
+    const rateBps = rule?.rate_bps ?? 0;
+    const baseMinor = BigInt(line.lineTotalMinor);
+    const amountMinor = (baseMinor * BigInt(rateBps)) / 10_000n;
+    await trx.insertInto('commissions').values({
+      seller_id: line.sellerId,
+      order_item_id: line.orderItemId,
+      return_item_id: null,
+      kind: 'accrual',
+      base_minor: baseMinor.toString(),
+      rate_bps: rateBps,
+      amount_minor: amountMinor.toString(),
+    }).execute();
+  }
+}
+
+async function recordReturnCommissionReversals(
+  trx: Transaction<Database>,
+  returnId: string,
+): Promise<void> {
+  const items = await trx
+    .selectFrom('return_items')
+    .innerJoin('order_items', 'order_items.id', 'return_items.order_item_id')
+    .select([
+      'return_items.id as returnItemId',
+      'return_items.quantity as quantity',
+      'order_items.id as orderItemId',
+      'order_items.seller_id as sellerId',
+      'order_items.unit_price_minor as unitPriceMinor',
+    ])
+    .where('return_items.return_id', '=', returnId)
+    .orderBy('return_items.id')
+    .execute();
+
+  for (const item of items) {
+    const accrual = await trx
+      .selectFrom('commissions')
+      .select(['rate_bps'])
+      .where('order_item_id', '=', item.orderItemId)
+      .where('kind', '=', 'accrual')
+      .executeTakeFirst();
+    if (!accrual) {
+      throw new PaymentStateConflictError('The original sale has no commission accrual; refund cannot be finalized.');
+    }
+
+    const baseMinor = BigInt(item.unitPriceMinor) * BigInt(item.quantity);
+    const amountMinor = (baseMinor * BigInt(accrual.rate_bps)) / 10_000n;
+    await trx.insertInto('commissions').values({
+      seller_id: item.sellerId,
+      order_item_id: item.orderItemId,
+      return_item_id: item.returnItemId,
+      kind: 'reversal',
+      base_minor: baseMinor.toString(),
+      rate_bps: accrual.rate_bps,
+      amount_minor: amountMinor.toString(),
+    }).execute();
+  }
+}
+
+
+export async function createSandboxRefundIntent(
+  db: Kysely<Database>,
+  customerIdInput: string,
+  returnIdInput: string,
+  idempotencyKeyInput: string,
+): Promise<PaymentIntentResult> {
+  const customerId = validateBigId(customerIdInput, 'customerId');
+  const returnId = validateBigId(returnIdInput, 'returnId');
+  const idempotencyKey = validateIdempotencyKey(idempotencyKeyInput);
+
+  return db.transaction().execute(async (trx) => {
+    const prior = await findPaymentByIdempotencyKey(trx, idempotencyKey);
+    if (prior) {
+      if (prior.kind !== 'refund' || prior.return_id !== returnId) throw new IdempotencyConflictError();
+      const owner = await trx.selectFrom('orders').select('customer_id')
+        .where('id', '=', prior.order_id).executeTakeFirst();
+      if (!owner || owner.customer_id !== customerId) throw new PaymentOrderNotFoundError();
+      return toIntent(prior, true);
+    }
+
+    const returned = await trx
+      .selectFrom('returns')
+      .innerJoin('orders', 'orders.id', 'returns.order_id')
+      .select(['returns.id as returnId', 'returns.order_id as orderId', 'returns.status as returnStatus',
+        'orders.customer_id as customerId', 'orders.currency as currency'])
+      .where('returns.id', '=', returnId)
+      .where('orders.customer_id', '=', customerId)
+      .forUpdate()
+      .executeTakeFirst();
+    if (!returned) throw new PaymentOrderNotFoundError();
+    if (returned.returnStatus !== 'received') {
+      throw new PaymentStateConflictError('Only a physically received return can be refunded.');
+    }
+    const existingRefund = await trx.selectFrom('payments').select('id')
+      .where('return_id', '=', returnId).where('kind', '=', 'refund').executeTakeFirst();
+    if (existingRefund) throw new IdempotencyConflictError();
+
+    const amount = await trx
+      .selectFrom('return_items')
+      .innerJoin('order_items', 'order_items.id', 'return_items.order_item_id')
+      .select(sql<string>`coalesce(sum(return_items.quantity::bigint * order_items.unit_price_minor::bigint), 0)::text`.as('amountMinor'))
+      .where('return_items.return_id', '=', returnId)
+      .executeTakeFirstOrThrow();
+    if (BigInt(amount.amountMinor) <= 0n) throw new PaymentStateConflictError('Refund amount must be positive.');
+
+    const inserted = await trx.insertInto('payments').values({
+      order_id: returned.orderId,
+      return_id: returnId,
+      kind: 'refund',
+      amount_minor: amount.amountMinor,
+      currency: returned.currency,
+      status: 'pending',
+      provider_ref: 'marketsphere_sandbox_refund_' + randomUUID(),
+      idempotency_key: idempotencyKey,
+    }).onConflict((oc) => oc.column('idempotency_key').doNothing())
+      .returning(['id', 'order_id', 'provider_ref', 'amount_minor', 'currency', 'status'])
+      .executeTakeFirst();
+
+    if (inserted) return toIntent(inserted, false);
+    const raced = await findPaymentByIdempotencyKey(trx, idempotencyKey);
+    if (raced && raced.kind === 'refund' && raced.return_id === returnId) return toIntent(raced, true);
     throw new IdempotencyConflictError();
   });
 }
@@ -332,13 +495,13 @@ export async function processSandboxPaymentWebhook(
 
     const payment = await trx
       .selectFrom('payments')
-      .select(['id', 'order_id', 'kind', 'amount_minor', 'currency', 'status', 'provider_ref'])
+      .select(['id', 'order_id', 'return_id', 'kind', 'amount_minor', 'currency', 'status', 'provider_ref'])
       .where('id', '=', event.paymentId)
       .forUpdate()
       .executeTakeFirst();
 
     if (!payment) throw new PaymentNotFoundError();
-    if (payment.kind !== 'charge' || payment.provider_ref !== event.providerRef) {
+    if (payment.provider_ref !== event.providerRef) {
       throw new PaymentStateConflictError('Payment reference does not match the sandbox payment attempt.');
     }
     if (payment.amount_minor !== event.amountMinor || payment.currency.trim() !== event.currency) {
@@ -370,6 +533,35 @@ export async function processSandboxPaymentWebhook(
       throw new PaymentStateConflictError('A terminal payment result cannot be changed by a later webhook.');
     }
 
+    if (payment.kind === 'refund') {
+      if (!payment.return_id) throw new PaymentStateConflictError('Refund payment is not linked to a return.');
+      const returned = await trx.selectFrom('returns').select(['id', 'status'])
+        .where('id', '=', payment.return_id).forUpdate().executeTakeFirst();
+      if (!returned) throw new PaymentStateConflictError('Refund return record was not found.');
+      if (returned.status !== 'received') {
+        throw new PaymentStateConflictError('Only received returns can complete a refund.');
+      }
+
+      if (event.status === 'failed') {
+        await trx.updateTable('payments').set({ status: 'failed' })
+          .where('id', '=', payment.id).where('status', '=', 'pending').execute();
+        return {
+          duplicate: false, alreadyProcessed: false, paymentId: payment.id, orderId: order.id,
+          paymentStatus: 'failed', orderStatus: order.status, committedReservations: 0, committedQuantity: 0,
+        };
+      }
+
+      await recordReturnCommissionReversals(trx, payment.return_id);
+      await trx.updateTable('payments').set({ status: 'succeeded' })
+        .where('id', '=', payment.id).where('status', '=', 'pending').execute();
+      await trx.updateTable('returns').set({ status: 'refunded' })
+        .where('id', '=', payment.return_id).where('status', '=', 'received').execute();
+      return {
+        duplicate: false, alreadyProcessed: false, paymentId: payment.id, orderId: order.id,
+        paymentStatus: 'succeeded', orderStatus: order.status, committedReservations: 0, committedQuantity: 0,
+      };
+    }
+
     if (order.status !== 'pending') throw new PaymentStateConflictError();
 
     if (event.status === 'failed') {
@@ -393,6 +585,7 @@ export async function processSandboxPaymentWebhook(
     }
 
     const committed = await commitOrderReservations(trx, order.id);
+    await recordSaleCommissionAccruals(trx, order.id);
 
     await trx
       .updateTable('payments')

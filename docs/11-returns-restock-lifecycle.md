@@ -4,7 +4,7 @@
 
 This slice implements customer return requests and the seller's review/physical-receipt workflow. It uses the existing `returns` and `return_items` tables and the database trigger that prevents cumulative return quantities from exceeding the ordered quantity.
 
-A return can be `requested`, `approved`, `rejected` or `received`. Marking a return received is not a payment refund. The existing `refunded` status is reserved for a separately recorded refund workflow and is not set by these endpoints.
+A return can be `requested`, `approved`, `rejected`, `received` or `refunded`. Marking a return received is not a payment refund; the customer can separately create a sandbox refund intent after receipt, and the status changes to `refunded` only after a valid successful webhook.
 
 ## Customer endpoints
 
@@ -75,8 +75,11 @@ If `restock=false`, the return is marked received without adding inventory. The 
 
 ## Refund boundary
 
-This implementation does not create a refund payment or set return status to `refunded`. A financial refund requires a separate idempotent payment/refund workflow and provider confirmation. A return can therefore be `received` while the refund remains unprocessed; this state is shown honestly rather than being represented as money returned.
+POST /api/v1/returns/:returnId/refund-intents creates a customer-owned, idempotent sandbox refund intent only when the return is received. The server calculates the amount from returned quantity × stored order-line unit price; the browser cannot choose the amount. A signed webhook marks the payment succeeded and return refunded only after validating provider reference, amount, currency and HMAC. A failed refund leaves the return received. Successful charges append immutable commission accruals; successful refunds append immutable reversals using the original rate snapshot. This is a local simulator only: it does not contact a PSP or move money. Production refunds need PSP integration, credentials, reconciliation, failed-attempt retry policy and operational controls.
 
 ## Tests
 
 PostgreSQL tests cover customer ownership, the cross-request quantity trigger, seller ownership, approval/rejection, physical receipt, optional restock, ledger entries, replay safety, and pending-order rejection.
+
+
+Refund and commission tests cover received-return eligibility, amount calculation, successful status transition, original-rate reversal and duplicate webhook safety.

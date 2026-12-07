@@ -155,6 +155,27 @@ export interface PaymentWebhookEventsTable {
   received_at: Generated<Date>;
 }
 
+export interface CommissionRulesTable {
+  id: Generated<string>;
+  seller_id: NullableBigId;
+  category: string | null;
+  rate_bps: number;
+  effective_from: Date;
+  effective_to: Date | null;
+}
+
+export interface CommissionsTable {
+  id: Generated<string>;
+  seller_id: BigId;
+  order_item_id: BigId;
+  return_item_id: NullableBigId;
+  kind: 'accrual' | 'reversal';
+  base_minor: BigIntAmount;
+  rate_bps: number;
+  amount_minor: BigIntAmount;
+  created_at: Generated<Date>;
+}
+
 export type ReturnStatus = 'requested' | 'approved' | 'received' | 'refunded' | 'rejected';
 
 export interface ReturnsTable {
@@ -188,6 +209,8 @@ export interface Database {
   order_items: OrderItemsTable;
   payments: PaymentsTable;
   payment_webhook_events: PaymentWebhookEventsTable;
+  commission_rules: CommissionRulesTable;
+  commissions: CommissionsTable;
   returns: ReturnsTable;
   return_items: ReturnItemsTable;
 }

@@ -9,6 +9,7 @@ This slice provides a local signed payment simulator and a generic inbound webho
 | Method | Path | Access | Purpose |
 |---|---|---|---|
 | POST | /api/v1/orders/:orderId/payment-intents | Customer, local sandbox only | Create an idempotent charge intent using the stored order total |
+| POST | /api/v1/returns/:returnId/refund-intents | Customer, local sandbox only | Create an idempotent refund intent for a received return |
 | POST | /api/v1/payments/:paymentId/sandbox-complete | Customer, local sandbox only | Simulate a signed succeeded/failed provider callback |
 | POST | /api/v1/webhooks/sandbox-payments | HMAC signature required | Verify and process the exact raw signed event body |
 
@@ -73,3 +74,14 @@ If any reservation expired, the allocation totals do not match, or the inventory
 ## Tests
 
 PostgreSQL tests cover intent creation and replay, successful reservation commit, exact webhook replay, invalid HMAC, failed payments, late success after hold expiry, concurrent distinct success events and conflicting reuse of one provider event ID.
+
+
+## Sandbox refund and commission lifecycle
+
+A customer can create a refund intent only for a return whose seller has marked the goods received. The refund amount is calculated server-side from returned quantities multiplied by stored order-line unit prices. The local simulator completes it through the same HMAC-SHA256 webhook handler as a charge.
+
+A successful refund event and its effects commit in one PostgreSQL transaction: payment becomes succeeded, the return becomes refunded, and a commission reversal is appended for each returned line. A failed refund leaves the return received. A duplicate webhook cannot append a second reversal.
+
+Successful sale charges append one immutable commission accrual per order line using the effective seller/category rule snapshot (zero basis points if no rule matches). Refund reversals use the original accrual's rate snapshot, not today's rule.
+
+The browser action is explicitly labelled as a sandbox simulation. It does not initiate a bank/card transfer or move real money. The schema currently permits one refund attempt record per return; failed-attempt retry orchestration and real PSP reconciliation remain future work.

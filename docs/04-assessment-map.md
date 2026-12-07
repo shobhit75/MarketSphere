@@ -5,17 +5,17 @@ This file tracks implementation evidence against the fifteen mandatory exercises
 | Assessment | Scope | Current evidence / status |
 |---|---|---|
 | 01 | Storefront and seller UI | Customer catalog/product/cart/checkout/order pages and seller catalog/inventory pages call Express directly; production auth and E2E evidence remain |
-| 02 | Commerce backend APIs | Public catalog, customer cart/checkout/order reads, seller-owned product/SKU APIs, stock receipts, sandbox payment and customer returns/seller restock endpoints; promotions, refunds, reviews and settlements remain |
-| 03 | Commerce database model | Core migrations plus checkout-cart binding and payment webhook/charge uniqueness migrations; SQL-first schema and constraints documented |
+| 02 | Commerce backend APIs | Public catalog, customer cart/checkout/order reads, seller-owned product/SKU APIs, stock receipts, sandbox payment and customer returns/seller restock and sandbox refund endpoints; promotions, production PSP refunds, reviews and settlements remain |
+| 03 | Commerce database model | Core migrations plus checkout-cart binding, payment webhook/charge uniqueness and commission/refund ledger schema; SQL-first schema and constraints documented |
 | 04 | Marketplace security | Seller ownership is enforced in data access; customer/seller identity adapters are development-only; production authentication, RBAC, upload security and rate limits remain |
 | 05 | Python pricing/feed engine | FastAPI scaffold only; deterministic algorithms and feed endpoints remain |
 | 06 | Recommendation service | FastAPI scaffold only; recommendation endpoints and fallback remain |
 | 07 | Inventory reservation engine | Atomic reserve/commit/release/expiry, transactional checkout and payment commit, append-only movements and concurrency/idempotency tests |
-| 08 | Third-party integrations | Local HMAC-signed payment simulator and webhook deduplication implemented; real payment/shipping/email/object-storage provider integrations remain |
+| 08 | Third-party integrations | Local HMAC-signed charge/refund simulator, webhook deduplication and commission accrual/reversal ledger implemented; real payment/shipping/email/object-storage provider integrations remain |
 | 09 | Docker marketplace environment | Compose stack for web, API, processing, worker, PostgreSQL and Redis with health checks |
 | 10 | Git collaboration and reviews | Branch/PR workflow and review templates present; branch protection evidence remains |
 | 11 | Marketplace CI/CD | CI for backend/web type checks, database, Python and Compose build/smoke validation; deployment/promotion/rollback remain |
-| 12 | Commerce test suite | Database constraints, inventory/checkout concurrency, seller receipts, reservation expiry, payment event replay/stock commit and return quantity/restock tests |
+| 12 | Commerce test suite | Database constraints, inventory/checkout concurrency, seller receipts, reservation expiry, payment event replay/stock commit, return quantity/restock, sandbox refund and commission reversal tests |
 | 13 | API documentation | Checkout, seller catalog/stock, storefront, expiry-worker and sandbox-payment notes; generated OpenAPI and Postman collection remain |
 | 14 | Marketplace deployment | Not implemented |
 | 15 | Incident simulation | Not implemented |
@@ -45,3 +45,11 @@ The payment flow is a deterministic local simulator; no external PSP is connecte
 - Receipt can restock the original fulfilment warehouse or record receipt without restock.
 - Restock inventory increment and append-only return ledger event are one transaction; repeat receive is idempotent.
 - Return status `received` is not treated as `refunded`; financial refund execution is follow-up work.
+
+
+## Refund and commission evidence
+
+- A successful sandbox charge appends an immutable commission accrual for each order line using the effective rule snapshot.
+- A customer can create a sandbox refund intent only after seller receipt; the amount is derived from returned quantities and stored order prices.
+- A valid successful refund webhook marks the return refunded and appends one commission reversal per return line using the original accrual rate.
+- Failed refunds leave returns received; duplicate events do not reverse commission twice. No real money moves and production PSP refunds/reconciliation remain unimplemented.

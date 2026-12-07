@@ -12,7 +12,8 @@ Multi-vendor commerce, inventory and order platform for the Orion LMS Project 04
 | src/inventory | Atomic stock reservation, commit, expiry, release and append-only ledger |
 | src/seller | Seller product/SKU and stock receipt domain services |
 | src/checkout | Transactional cart-to-order checkout |
-| src/payments | Idempotent sandbox payment intents, HMAC webhook verification and reservation commit |\n| src/returns | Customer return requests, seller review/receipt and optional inventory restock |
+| src/payments | Idempotent sandbox charge/refund intents, HMAC webhook verification, reservation commit and commission ledger |
+| src/returns | Customer return requests, seller review/receipt and optional inventory restock |
 | src/worker | BullMQ worker; scheduled reservation expiry processing |
 | services/processing | FastAPI bounded pricing/feed/recommendation computation |
 | packages/contracts | Shared service health and TypeScript contracts |
@@ -75,6 +76,7 @@ Customer:
 - `GET /api/v1/orders`
 - `GET /api/v1/orders/:orderId`\n- `POST /api/v1/orders/:orderId/returns`\n- `GET /api/v1/orders/:orderId/returns`
 - `POST /api/v1/orders/:orderId/payment-intents` (local sandbox only)
+- `POST /api/v1/returns/:returnId/refund-intents` (local sandbox only; received returns only)
 - `POST /api/v1/payments/:paymentId/sandbox-complete` (local sandbox only)
 - `POST /api/v1/webhooks/sandbox-payments` (HMAC verified)
 
@@ -102,9 +104,9 @@ The PostgreSQL test suite covers checkout, seller ownership/receipts, reservatio
 ## Explicit limitations
 
 - Customer/seller demo identity headers are development-only; production authentication and RBAC are not implemented.
-- The local HMAC-signed payment simulator does not connect to a real provider and does not charge money. Real provider integration, refunds/compensation and payment credential handling remain unimplemented.
+- The local HMAC-signed charge/refund simulator does not connect to a real provider and does not move money. Successful sandbox charges append commission accruals; successful sandbox refunds append reversals and mark received returns refunded. Real PSP integration, credentials, failed-refund retry/reconciliation and payment credential handling remain unimplemented.
 - Checkout creates a pending order and a 15-minute inventory reservation. The worker releases expired holds every 30 seconds. A successful sandbox payment commits the reservation. Shipping address capture remains unimplemented.
 - Seller stock receipt adds inventory and appends a stock ledger event; stock adjustment/decrease and warehouse assignment workflows are not implemented.
-- Refund execution, admin dashboards, seller approval, discounts, product reviews, shipping, settlements, pricing/feed processing and recommendations remain assessment work. A received return is not treated as a completed refund.
+- Production refund execution, admin dashboards, seller approval, discounts, product reviews, shipping, settlements, pricing/feed processing and recommendations remain assessment work. A received return is not treated as refunded until a successful sandbox refund webhook.
 - FastAPI is a service scaffold; its pricing/feed/recommendation algorithms are not claimed complete.
 - Use synthetic data and provider sandboxes only. Never submit real customer records or payment credentials.
