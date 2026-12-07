@@ -9,10 +9,10 @@ Multi-vendor commerce, inventory and order platform for the Orion LMS Project 04
 | apps/web | Next.js storefront and seller workspace; talks to Express over HTTP |
 | src/api | Express REST API; authoritative marketplace business boundary |
 | src/database and migrations | Kysely typed queries and SQL-first PostgreSQL schema |
-| src/inventory | Atomic stock reservation, release and append-only ledger |
+| src/inventory | Atomic stock reservation, expiry, release and append-only ledger |
 | src/seller | Seller product/SKU and stock receipt domain services |
 | src/checkout | Transactional cart-to-order checkout |
-| src/worker | BullMQ background worker |
+| src/worker | BullMQ worker; scheduled reservation expiry processing |
 | services/processing | FastAPI bounded pricing/feed/recommendation computation |
 | packages/contracts | Shared service health and TypeScript contracts |
 | compose.yaml | Local multi-service environment |
@@ -22,7 +22,7 @@ Multi-vendor commerce, inventory and order platform for the Orion LMS Project 04
 - PostgreSQL is the system of record. Numbered SQL migrations managed by node-pg-migrate are authoritative; Kysely is the typed query layer.
 - Express owns customers, sellers, catalog, stock, carts, orders, payments, refunds and settlement records.
 - FastAPI is a bounded computation service and does not write authoritative commerce records.
-- Redis backs BullMQ jobs and non-authoritative caching.
+- Redis backs BullMQ jobs and non-authoritative caching/scheduling.
 - The web UI uses TanStack Query and calls Express endpoints. It does not host a parallel mock API or authoritative business state.
 
 ## Local setup with Docker Compose
@@ -38,7 +38,9 @@ Open:
 - Express API readiness: http://localhost:4000/api/v1/health/ready
 - FastAPI docs: http://localhost:8000/docs
 
-The Compose stack starts PostgreSQL and Redis, runs SQL migrations, then starts Express, BullMQ worker, FastAPI and Next.js. PostgreSQL and Redis ports are bound to localhost.
+The Compose stack starts PostgreSQL and Redis, runs SQL migrations, then starts Express, the BullMQ worker, FastAPI and Next.js. PostgreSQL and Redis ports are bound to localhost.
+
+The BullMQ worker schedules a reservation expiry scan on startup and every 30 seconds. Each job processes up to 100 due reservations. Expiry transitions are made in PostgreSQL, not Redis.
 
 Stop without deleting local data:
 
@@ -80,7 +82,7 @@ Seller:
 - `POST /api/v1/seller/products/:productId/skus`
 - `POST /api/v1/seller/skus/:skuId/stock-receipts`
 
-See `docs/06-checkout-flow.md` and `docs/07-seller-catalog-stock-api.md` for contracts and invariants.
+See `docs/06-checkout-flow.md`, `docs/07-seller-catalog-stock-api.md` and `docs/09-reservation-expiry-worker.md` for contracts and invariants.
 
 ## Validation
 
@@ -91,12 +93,12 @@ See `docs/06-checkout-flow.md` and `docs/07-seller-catalog-stock-api.md` for con
     cd services/processing
     python -m pytest
 
-The Docker Compose CI job also builds the Next.js app, starts the complete stack, and smoke-tests the web/API/processing endpoints.
+The PostgreSQL test suite covers checkout, seller ownership/receipts and reservation expiry. The Docker Compose CI job builds the Next.js app, starts the complete stack, and smoke-tests the web/API/processing endpoints.
 
 ## Explicit limitations
 
 - Customer/seller demo identity headers are development-only; production authentication and RBAC are not implemented.
-- Checkout creates a pending order and a 15-minute inventory reservation. Shipping address capture, payment initiation/webhooks, and automated reservation expiry are not implemented yet.
+- Checkout creates a pending order and a 15-minute inventory reservation. The worker releases expired holds every 30 seconds. Shipping address capture, payment initiation/webhooks remain unimplemented.
 - Seller stock receipt adds inventory and appends a stock ledger event; stock adjustment/decrease and warehouse assignment workflows are not implemented.
 - Admin dashboards, seller approval, discounts, reviews, returns/refunds, shipping, settlements, pricing/feed processing and recommendations remain assessment work.
 - FastAPI is a service scaffold; its pricing/feed/recommendation algorithms are not claimed complete.
