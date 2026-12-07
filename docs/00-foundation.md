@@ -57,3 +57,6 @@ README.md
 - Is a running API required for A03, or only schema, migrations and tests?
 - Is the 15-assessment work one repo or one per assessment?
 - Is collaboration (A10) assessed on a team repo or on our own history?
+
+---
+**Update:** the project brief has now been provided. The authoritative requirements list and the schema gap analysis are in [01-requirements-register.md](01-requirements-register.md); where it conflicts with the register above, it wins.
