@@ -28,7 +28,7 @@ function ClerkRoleLinks() {
     void getToken()
       .then((token) => token ? api.authMe(token) : null)
       .then((identity) => {
-        if (!cancelled) setRole(identity.role === "seller" ? "seller" : "customer");
+        if (!cancelled) setRole(identity?.role === "seller" ? "seller" : "customer");
       })
       .catch(() => {
         if (!cancelled) setRole("customer");
