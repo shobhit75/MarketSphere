@@ -47,14 +47,12 @@ async function verifyClerkSessionToken(token: string): Promise<ClerkSessionClaim
   if ((!secretKey && !jwtKey) || !issuer || parties.length === 0) return null;
 
   try {
-    const verification = await verifyToken(token, {
+    const claims = await verifyToken(token, {
       ...(jwtKey ? { jwtKey } : { secretKey: secretKey! }),
       issuer,
       authorizedParties: parties,
       clockSkewInMs: 60_000,
     });
-    const claims = verification.data;
-    if (verification.errors?.length || !claims) return null;
     if (
       typeof claims.sub !== 'string' || !claims.sub.trim() || claims.sub.length > 255
       || typeof claims.iss !== 'string'
