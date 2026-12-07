@@ -421,3 +421,15 @@ body:has(.login-screen) .main-shell {
   opacity: .55;
   cursor: not-allowed;
 }
+
+.login-footer-link {
+  width: fit-content;
+  color: #0f6bff;
+  font-size: 13px;
+  font-weight: 800;
+  text-decoration: none;
+}
+.login-footer-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
