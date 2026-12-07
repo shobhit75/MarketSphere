@@ -55,7 +55,7 @@ async function verifyClerkSessionToken(token: string): Promise<ClerkSessionClaim
     });
     if (verification.errors || !verification.data) {
       if (process.env.NODE_ENV === 'test') {
-        console.error('[test] Clerk JWT verification rejected token:', verification.errors);
+        console.error('[test] Clerk JWT verification result:', verification);
       }
       return null;
     }
