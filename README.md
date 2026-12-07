@@ -100,3 +100,16 @@ For Python service tests:
 The API, worker, web app and FastAPI service are runnable foundations with health/readiness endpoints. Marketplace REST resources, payment/shipping providers, pricing/feed algorithms and recommendation logic are added assessment-by-assessment; they are not represented as completed integrations by this scaffold.
 
 Never commit .env, API credentials, real customer data or payment credentials. Use synthetic records and provider sandboxes.
+
+
+## Commerce API foundation
+
+The first API slice now includes public catalog discovery and customer-scoped cart, checkout and order-read routes. See [docs/06-checkout-flow.md](docs/06-checkout-flow.md) for request contracts and local examples.
+
+For local-only customer route testing, use `X-Demo-Customer-ID` when `DEMO_AUTH_ENABLED=true` and `NODE_ENV` is not production. This adapter is not authentication and is disabled in production. Replace it with JWT/session middleware before exposing customer routes.
+
+Run the checkout/inventory integration tests against a disposable PostgreSQL database:
+
+    npm test
+
+The checkout transaction creates a pending order, allocates stock across warehouses, writes reservations and stock movements, and converts the cart atomically. Payment initiation is deliberately not simulated.

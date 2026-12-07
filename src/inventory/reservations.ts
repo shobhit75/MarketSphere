@@ -1,7 +1,7 @@
-import { sql, type Kysely } from 'kysely';
-import type { Database } from '../database/types';
+import { sql, type Kysely, type Transaction } from 'kysely';
+import type { Database } from '../database/types.js';
 
-// Safe, stable errors: callers map `code` to an HTTP status; messages never
+// Safe, stable errors: callers map code to an HTTP status; messages never
 // include SQL, table names or stack traces.
 export class DomainError extends Error {
   constructor(
@@ -53,7 +53,7 @@ const MAX_QUANTITY = 10_000;
 
 function validate(input: ReserveInput): number {
   if (!Number.isInteger(input.quantity) || input.quantity <= 0 || input.quantity > MAX_QUANTITY) {
-    throw new InvalidRequestError(`quantity must be a whole number between 1 and ${MAX_QUANTITY}`);
+    throw new InvalidRequestError('quantity must be a whole number between 1 and 10000');
   }
   const key = input.idempotencyKey;
   if (typeof key !== 'string' || key.trim().length === 0 || key.length > 200) {
@@ -68,7 +68,7 @@ function validate(input: ReserveInput): number {
 
 /** Look up an earlier reserve with this key; reject if the key was used for something different. */
 async function findReplay(
-  db: Kysely<Database>,
+  db: Kysely<Database> | Transaction<Database>,
   input: ReserveInput,
 ): Promise<ReserveResult | undefined> {
   const prior = await db
@@ -89,70 +89,79 @@ async function findReplay(
   return { reservationId: prior.reservation_id as string, replayed: true };
 }
 
-/**
- * Reserve stock atomically.
- *
- * Concurrency control is a single conditional UPDATE: PostgreSQL takes a row
- * lock, re-checks `on_hand - reserved >= quantity` against the latest
- * committed value, and either updates or touches zero rows. There is no
- * read-then-write gap, so two buyers cannot both take the last unit. The
- * inventory CHECK constraint is the backstop.
- *
- * Retries are safe: the idempotency key is unique in the stock ledger, so a
- * repeated request returns the original reservation instead of reserving again.
- */
-export async function reserveStock(db: Kysely<Database>, input: ReserveInput): Promise<ReserveResult> {
-  const ttl = validate(input);
+/** Core reservation operation for a caller-owned transaction (such as checkout). */
+async function reserveInsideTransaction(
+  trx: Transaction<Database>,
+  input: ReserveInput,
+  ttl: number,
+): Promise<ReserveResult> {
+  const replay = await findReplay(trx, input);
+  if (replay) return replay;
+
   const skuId = String(input.skuId);
   const warehouseId = String(input.warehouseId);
   const orderId = input.orderId == null ? null : String(input.orderId);
 
+  // One conditional UPDATE obtains the row lock and re-checks availability
+  // against the latest committed inventory balance. It closes the read/write race.
+  const updated = await trx
+    .updateTable('inventory')
+    .set({ reserved: sql<number>`reserved + ${input.quantity}`, updated_at: sql<Date>`now()` })
+    .where('sku_id', '=', skuId)
+    .where('warehouse_id', '=', warehouseId)
+    .where(sql<number>`on_hand - reserved`, '>=', input.quantity)
+    .returning('sku_id')
+    .executeTakeFirst();
+  if (!updated) throw new InsufficientStockError();
+
+  const reservation = await trx
+    .insertInto('reservations')
+    .values({
+      order_id: orderId,
+      sku_id: skuId,
+      warehouse_id: warehouseId,
+      quantity: input.quantity,
+      status: 'active',
+      expires_at: sql<Date>`now() + make_interval(secs => ${ttl})`,
+    })
+    .returning('id')
+    .executeTakeFirstOrThrow();
+
+  await trx
+    .insertInto('stock_movements')
+    .values({
+      sku_id: skuId,
+      warehouse_id: warehouseId,
+      kind: 'reserve',
+      delta_reserved: input.quantity,
+      reservation_id: reservation.id,
+      order_id: orderId,
+      idempotency_key: input.idempotencyKey,
+    })
+    .execute();
+
+  return { reservationId: reservation.id, replayed: false };
+}
+
+/**
+ * Reserve stock using an existing transaction. The caller owns commit/rollback.
+ * Used by checkout so order, order lines, reservations and ledger movements
+ * either all commit or all roll back.
+ */
+export async function reserveStockInTransaction(
+  trx: Transaction<Database>,
+  input: ReserveInput,
+): Promise<ReserveResult> {
+  return reserveInsideTransaction(trx, input, validate(input));
+}
+
+/** Reserve stock atomically in its own transaction. */
+export async function reserveStock(db: Kysely<Database>, input: ReserveInput): Promise<ReserveResult> {
+  const ttl = validate(input);
   try {
-    return await db.transaction().execute(async (trx) => {
-      const replay = await findReplay(trx, input);
-      if (replay) return replay;
-
-      const updated = await trx
-        .updateTable('inventory')
-        .set({ reserved: sql<number>`reserved + ${input.quantity}`, updated_at: sql<Date>`now()` })
-        .where('sku_id', '=', skuId)
-        .where('warehouse_id', '=', warehouseId)
-        .where(sql<number>`on_hand - reserved`, '>=', input.quantity)
-        .returning('sku_id')
-        .executeTakeFirst();
-      if (!updated) throw new InsufficientStockError();
-
-      const reservation = await trx
-        .insertInto('reservations')
-        .values({
-          order_id: orderId,
-          sku_id: skuId,
-          warehouse_id: warehouseId,
-          quantity: input.quantity,
-          status: 'active',
-          expires_at: sql<Date>`now() + make_interval(secs => ${ttl})`,
-        })
-        .returning('id')
-        .executeTakeFirstOrThrow();
-
-      await trx
-        .insertInto('stock_movements')
-        .values({
-          sku_id: skuId,
-          warehouse_id: warehouseId,
-          kind: 'reserve',
-          delta_reserved: input.quantity,
-          reservation_id: reservation.id,
-          order_id: orderId,
-          idempotency_key: input.idempotencyKey,
-        })
-        .execute();
-
-      return { reservationId: reservation.id, replayed: false };
-    });
+    return await db.transaction().execute((trx) => reserveInsideTransaction(trx, input, ttl));
   } catch (err) {
-    // Two requests with the same key raced: the loser's whole transaction
-    // (including its inventory update) rolled back. Return the winner's result.
+    // Two requests with the same key raced: the loser's transaction rolled back.
     const e = err as { code?: string; constraint?: string };
     if (e.code === '23505' && e.constraint === IDEMPOTENCY_CONSTRAINT) {
       const replay = await findReplay(db, input);
@@ -163,9 +172,8 @@ export async function reserveStock(db: Kysely<Database>, input: ReserveInput): P
 }
 
 /**
- * Release (or expire) an active reservation and return its units to
- * availability. Safe to call repeatedly: only the call that flips the status
- * from 'active' changes inventory; later calls are no-ops.
+ * Release an active reservation and return its units to availability.
+ * Safe to call repeatedly: only the call that flips active status changes stock.
  */
 export async function releaseReservation(
   db: Kysely<Database>,
@@ -204,7 +212,7 @@ export async function releaseReservation(
         delta_reserved: -row.quantity,
         reservation_id: id,
         note: outcome,
-        idempotency_key: `release:${id}`,
+        idempotency_key: 'release:' + id,
       })
       .execute();
 
