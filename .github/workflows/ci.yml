@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  database:
+    name: Migrations and database tests
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: marketsphere_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # Throwaway database inside this job. No real credentials are used.
+      DATABASE_URL: postgresql://postgres:ci@localhost:5432/marketsphere_test
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Apply migrations to a clean database
+        run: npm run migrate:up
+
+      - name: Run tests (constraints, concurrency, idempotency)
+        run: npx vitest run --reporter=verbose --reporter=junit --outputFile.junit=test-results/junit.xml
+
+      - name: Migration round trip (all down, then up again)
+        run: |
+          npm run migrate:down:all
+          npm run migrate:up
+
+      - name: Seed sample data
+        run: npm run seed
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: test-results/
