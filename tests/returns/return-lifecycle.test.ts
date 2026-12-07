@@ -6,6 +6,7 @@ import { createDb } from '../../src/database/connection.js';
 import { checkoutCart } from '../../src/checkout/checkout.js';
 import {
   createSandboxPaymentIntent,
+  createSandboxRefundIntent,
   processSandboxPaymentWebhook,
   signSandboxWebhook,
 } from '../../src/payments/payment-service.js';
@@ -47,6 +48,10 @@ describe('customer returns and seller restock lifecycle', () => {
   async function createPaidOrder(quantity = 2) {
     fixtureCounter += 1;
     const fixture = await seedBasics(pool, 10);
+    await pool.query(
+      "INSERT INTO commission_rules(seller_id, category, rate_bps, effective_from) VALUES ($1, NULL, 500, CURRENT_DATE)",
+      [fixture.sellerId],
+    );
     const cart = await pool.query<{ id: string }>(
       "INSERT INTO carts(customer_id, status) VALUES ($1, 'active') RETURNING id",
       [fixture.customerId],
@@ -310,6 +315,68 @@ describe('customer returns and seller restock lifecycle', () => {
       1,
     );
     expect(retry.data.status).toBe('requested');
+  });
+
+
+  it('refunds only received returns and reverses the accrued commission once', async () => {
+    const { fixture, order } = await createPaidOrder(2);
+    const line = await pool.query<{ id: string; unit_price_minor: string }>(
+      'SELECT id, unit_price_minor FROM order_items WHERE order_id = $1',
+      [order.orderId],
+    );
+    const requested = await requestOneReturn(fixture.customerId, order.orderId, line.rows[0]!.id, 1);
+    await reviewSellerReturn(db, fixture.sellerId, requested.data.id, 'approved');
+    await receiveSellerReturn(db, fixture.sellerId, requested.data.id, false);
+
+    const accrual = await pool.query<{ rate_bps: number; base_minor: string; amount_minor: string }>(
+      "SELECT rate_bps, base_minor, amount_minor FROM commissions WHERE order_item_id = $1 AND kind = 'accrual'",
+      [line.rows[0]!.id],
+    );
+    expect(accrual.rows).toEqual([{ rate_bps: 500, base_minor: '200000', amount_minor: '10000' }]);
+
+    const intent = await createSandboxRefundIntent(
+      db,
+      fixture.customerId,
+      requested.data.id,
+      'refund-intent-' + fixtureCounter,
+    );
+    expect(intent).toMatchObject({ status: 'pending', mode: 'sandbox', amountMinor: line.rows[0]!.unit_price_minor });
+
+    const payload = {
+      eventId: 'refund-event-' + fixtureCounter,
+      paymentId: intent.paymentId,
+      providerRef: intent.providerRef,
+      amountMinor: intent.amountMinor,
+      currency: intent.currency,
+      status: 'succeeded' as const,
+    };
+    const rawBody = Buffer.from(JSON.stringify(payload), 'utf8');
+    const signature = signSandboxWebhook(rawBody, webhookSecret);
+    const result = await processSandboxPaymentWebhook(db, rawBody, signature, webhookSecret);
+    expect(result).toMatchObject({ paymentStatus: 'succeeded', orderId: order.orderId });
+
+    const state = await pool.query<{ status: string }>(
+      'SELECT status FROM returns WHERE id = $1',
+      [requested.data.id],
+    );
+    expect(state.rows[0]!.status).toBe('refunded');
+
+    const ledger = await pool.query<{ kind: string; base_minor: string; rate_bps: number; amount_minor: string }>(
+      'SELECT kind, base_minor, rate_bps, amount_minor FROM commissions WHERE order_item_id = $1 ORDER BY id',
+      [line.rows[0]!.id],
+    );
+    expect(ledger.rows).toEqual([
+      { kind: 'accrual', base_minor: '200000', rate_bps: 500, amount_minor: '10000' },
+      { kind: 'reversal', base_minor: '100000', rate_bps: 500, amount_minor: '5000' },
+    ]);
+
+    const replay = await processSandboxPaymentWebhook(db, rawBody, signature, webhookSecret);
+    expect(replay.duplicate).toBe(true);
+    const reversalCount = await pool.query<{ count: number }>(
+      "SELECT count(*)::int AS count FROM commissions WHERE return_item_id = $1 AND kind = 'reversal'",
+      [requested.data.items[0]!.id],
+    );
+    expect(reversalCount.rows[0]!.count).toBe(1);
   });
 
   it('does not permit a return request for an order that is still pending payment', async () => {

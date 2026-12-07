@@ -421,6 +421,22 @@ export const api = {
   orderReturns: (orderId: string) =>
     request<ReturnRecord[]>(`/orders/${encodeURIComponent(orderId)}/returns`, {}, "customer"),
 
+  createRefundIntent: async (returnId: string): Promise<PaymentIntent> => {
+    const storageKey = "ms-refund-intent-key-" + returnId;
+    let key = storageRead(storageKey);
+    if (!key) {
+      key = typeof crypto !== "undefined" && "randomUUID" in crypto
+        ? crypto.randomUUID()
+        : "refund-" + Date.now();
+      storageWrite(storageKey, key);
+    }
+    return request<PaymentIntent>(
+      `/returns/${encodeURIComponent(returnId)}/refund-intents`,
+      { method: "POST", headers: { "Idempotency-Key": key } },
+      "customer",
+    );
+  },
+
   sellerReturns: () => request<ReturnRecord[]>("/seller/returns", {}, "seller"),
 
   reviewReturn: (

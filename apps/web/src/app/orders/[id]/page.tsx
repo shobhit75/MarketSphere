@@ -19,6 +19,9 @@ export default function OrderPage({ params }: { params: Promise<{ id: string }> 
   const [returnReason, setReturnReason] = useState("");
   const [returnQuantities, setReturnQuantities] = useState<Record<string, string>>({});
   const [returnMessage, setReturnMessage] = useState<string | null>(null);
+  const [refundBusyId, setRefundBusyId] = useState<string | null>(null);
+  const [refundMessage, setRefundMessage] = useState<string | null>(null);
+  const [refundError, setRefundError] = useState<string | null>(null);
 
   const returnRequest = useMutation({
     mutationFn: (value: { item: OrderLine; quantity: number }) =>
@@ -35,6 +38,23 @@ export default function OrderPage({ params }: { params: Promise<{ id: string }> 
       ]);
     },
   });
+
+  async function simulateRefund(returnId: string) {
+    setRefundBusyId(returnId);
+    setRefundError(null);
+    setRefundMessage(null);
+    try {
+      const intent = await api.createRefundIntent(returnId);
+      const result = await api.completeSandboxPayment(intent.paymentId, "succeeded");
+      if (result.paymentStatus !== "succeeded") throw new Error("Sandbox refund did not succeed.");
+      setRefundMessage("Sandbox refund succeeded. The return is now marked refunded; no real money moved.");
+      await queryClient.invalidateQueries({ queryKey: ["order-returns", id] });
+    } catch (error) {
+      setRefundError(error instanceof ApiError ? error.message : error instanceof Error ? error.message : "The sandbox refund could not be completed.");
+    } finally {
+      setRefundBusyId(null);
+    }
+  }
 
   if (order.isPending) return <Loading label="Loading order" />;
   if (order.isError) return <ErrorState error={order.error} retry={() => void order.refetch()} />;
@@ -207,10 +227,25 @@ export default function OrderPage({ params }: { params: Promise<{ id: string }> 
               ))}
             </ul>
             {record.status === "received" && (
-              <p className="small-copy muted">Goods have been marked received. This is not confirmation of a payment refund.</p>
+              <div className="page-stack">
+                <p className="small-copy muted">Goods have been received. A refund has not yet been recorded.</p>
+                <button
+                  type="button"
+                  className="button button-primary"
+                  disabled={refundBusyId !== null}
+                  onClick={() => void simulateRefund(record.id)}
+                >
+                  {refundBusyId === record.id ? "Processing…" : "Simulate sandbox refund"}
+                </button>
+              </div>
+            )}
+            {record.status === "refunded" && (
+              <p className="success-message">Sandbox refund recorded. No real money was moved.</p>
             )}
           </div>
         ))}
+        {refundError && <p className="error-message" role="alert">{refundError}</p>}
+        {refundMessage && <p className="success-message" role="status">{refundMessage}</p>}
       </section>
 
       <p className="summary-row summary-total"><span>Total</span><strong>{formatMoney(order.data.totalMinor, order.data.currency)}</strong></p>

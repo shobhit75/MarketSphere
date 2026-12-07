@@ -5,6 +5,7 @@ import { InvalidRequestError } from '../../inventory/reservations.js';
 import { requireCustomer } from '../middleware/demo-customer.js';
 import {
   createSandboxPaymentIntent,
+  createSandboxRefundIntent,
   simulateSandboxPayment,
   type SandboxPaymentOutcome,
 } from '../../payments/payment-service.js';
@@ -47,6 +48,23 @@ export function paymentRouter(db: Kysely<Database>): Router {
       db,
       String(res.locals.customerId),
       orderId,
+      idempotencyKey,
+    );
+    res.status(result.replayed ? 200 : 201).json({ data: result });
+  });
+
+  router.post('/returns/:returnId/refund-intents', requireCustomer, async (req, res) => {
+    if (!sandboxEnabled()) {
+      notEnabled(res);
+      return;
+    }
+    const returnId = positiveId(String(req.params.returnId ?? ''), 'returnId');
+    const idempotencyKey = req.header('idempotency-key');
+    if (!idempotencyKey) throw new InvalidRequestError('Idempotency-Key header is required');
+    const result = await createSandboxRefundIntent(
+      db,
+      String(res.locals.customerId),
+      returnId,
       idempotencyKey,
     );
     res.status(result.replayed ? 200 : 201).json({ data: result });
