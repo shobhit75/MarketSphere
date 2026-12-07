@@ -47,12 +47,23 @@ async function verifyClerkSessionToken(token: string): Promise<ClerkSessionClaim
   if ((!secretKey && !jwtKey) || !issuer || parties.length === 0) return null;
 
   try {
-    const claims = await verifyToken(token, {
+    const verification = await verifyToken(token, {
       ...(jwtKey ? { jwtKey } : { secretKey: secretKey! }),
       issuer,
       authorizedParties: parties,
       clockSkewInMs: 60_000,
     });
+    if (verification.errors || !verification.data) {
+      if (process.env.NODE_ENV === 'test') {
+        console.error('Clerk session verification test failure', {
+          message: verification.errors?.[0]?.message ?? 'No verified token payload',
+          reason: (verification.errors?.[0] as { reason?: string } | undefined)?.reason,
+        });
+      }
+      return null;
+    }
+
+    const claims = verification.data;
     if (
       typeof claims.sub !== 'string' || !claims.sub.trim() || claims.sub.length > 255
       || typeof claims.iss !== 'string'
@@ -68,15 +79,7 @@ async function verifyClerkSessionToken(token: string): Promise<ClerkSessionClaim
       iat: claims.iat,
       ...(typeof claims.azp === 'string' ? { azp: claims.azp } : {}),
     };
-  } catch (error) {
-    if (process.env.NODE_ENV === 'test') {
-      const detail = error as { message?: unknown; reason?: unknown; errors?: Array<{ code?: unknown }> };
-      console.error('Clerk session verification test failure', {
-        message: typeof detail.message === 'string' ? detail.message : 'unknown',
-        reason: typeof detail.reason === 'string' ? detail.reason : undefined,
-        codes: detail.errors?.map((entry) => entry.code).filter((code): code is string => typeof code === 'string'),
-      });
-    }
+  } catch {
     return null;
   }
 }
