@@ -54,6 +54,7 @@ export function Header() {
               <Link href="/seller">Overview</Link>
               <Link href="/seller/catalog">Catalog</Link>
               <Link href="/seller/inventory">Inventory</Link>
+              <Link href="/seller/returns">Returns</Link>
             </>
           )}
         </nav>

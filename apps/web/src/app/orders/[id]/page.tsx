@@ -2,19 +2,39 @@
 
 import Link from "next/link";
 import { use, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
-import { ApiError, api } from "@/lib/api";
-import { useOrder } from "@/lib/hooks";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { ApiError, api, type OrderLine } from "@/lib/api";
+import { useOrder, useOrderReturns } from "@/lib/hooks";
 import { formatMoney } from "@/lib/money";
 import { ErrorState, Loading } from "@/components/States";
 
 export default function OrderPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const order = useOrder(id);
+  const returns = useOrderReturns(id);
   const queryClient = useQueryClient();
   const [busy, setBusy] = useState(false);
   const [paymentError, setPaymentError] = useState<string | null>(null);
   const [paymentMessage, setPaymentMessage] = useState<string | null>(null);
+  const [returnReason, setReturnReason] = useState("");
+  const [returnQuantities, setReturnQuantities] = useState<Record<string, string>>({});
+  const [returnMessage, setReturnMessage] = useState<string | null>(null);
+
+  const returnRequest = useMutation({
+    mutationFn: (value: { item: OrderLine; quantity: number }) =>
+      api.requestReturn(id, {
+        reason: returnReason.trim() || undefined,
+        items: [{ orderItemId: value.item.orderItemId, quantity: value.quantity }],
+      }),
+    onSuccess: async (_result, variables) => {
+      setReturnMessage("Return request submitted. The seller must review it before goods can be received.");
+      setReturnQuantities((current) => ({ ...current, [variables.item.orderItemId]: "1" }));
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["order-returns", id] }),
+        queryClient.invalidateQueries({ queryKey: ["order", id] }),
+      ]);
+    },
+  });
 
   if (order.isPending) return <Loading label="Loading order" />;
   if (order.isError) return <ErrorState error={order.error} retry={() => void order.refetch()} />;
@@ -45,6 +65,8 @@ export default function OrderPage({ params }: { params: Promise<{ id: string }> 
       setBusy(false);
     }
   }
+
+  const returnable = order.data.status === "paid" || order.data.status === "fulfilled";
 
   return (
     <article className="page-stack narrow-page">
@@ -89,15 +111,108 @@ export default function OrderPage({ params }: { params: Promise<{ id: string }> 
         </div>
       )}
       <p className="muted">Created {new Date(order.data.createdAt).toLocaleString("en-IN")}</p>
-      <h2>Items</h2>
-      <ul className="list-stack">
-        {order.data.items?.map((item) => (
-          <li className="summary-row" key={item.skuId + "-" + item.warehouseId}>
-            <span>{item.quantity} × {item.productName} ({item.skuCode})</span>
-            <strong>{formatMoney(item.lineTotalMinor, order.data.currency)}</strong>
-          </li>
+
+      <section className="page-stack">
+        <h2>Items</h2>
+        <ul className="list-stack">
+          {order.data.items?.map((item) => (
+            <li className="section-card page-stack" key={item.orderItemId}>
+              <div className="summary-row">
+                <span>{item.quantity} × {item.productName} ({item.skuCode})</span>
+                <strong>{formatMoney(item.lineTotalMinor, order.data.currency)}</strong>
+              </div>
+              {returnable && (
+                <div className="inline-form">
+                  <label>
+                    <span className="field-label">Return quantity</span>
+                    <input
+                      className="input quantity-input"
+                      type="number"
+                      min={1}
+                      max={item.quantity}
+                      value={returnQuantities[item.orderItemId] ?? "1"}
+                      onChange={(event) => setReturnQuantities((current) => ({
+                        ...current,
+                        [item.orderItemId]: event.target.value,
+                      }))}
+                    />
+                  </label>
+                  <button
+                    className="button button-quiet"
+                    type="button"
+                    disabled={returnRequest.isPending}
+                    onClick={() => {
+                      const quantity = Number(returnQuantities[item.orderItemId] ?? "1");
+                      if (!Number.isInteger(quantity) || quantity < 1 || quantity > item.quantity) {
+                        setReturnMessage("Enter a whole number between 1 and the quantity ordered.");
+                        return;
+                      }
+                      setReturnMessage(null);
+                      returnRequest.mutate({ item, quantity });
+                    }}
+                  >
+                    Request return
+                  </button>
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      {returnable && (
+        <section className="section-card page-stack">
+          <h2>Return request details</h2>
+          <label>
+            <span>Reason (optional)</span>
+            <textarea
+              className="input textarea"
+              maxLength={500}
+              value={returnReason}
+              onChange={(event) => setReturnReason(event.target.value)}
+              placeholder="Tell the seller why you are returning the item"
+            />
+          </label>
+          <p className="muted small-copy">Requests are submitted one seller/order line at a time. Return quantities across all non-rejected requests cannot exceed the amount ordered.</p>
+          {returnRequest.isError && (
+            <p className="error-message" role="alert">
+              {returnRequest.error instanceof ApiError ? returnRequest.error.message : "Could not submit the return request."}
+            </p>
+          )}
+          {returnMessage && <p className="success-message" role="status">{returnMessage}</p>}
+        </section>
+      )}
+
+      <section className="page-stack">
+        <div className="section-heading">
+          <h2>Return history</h2>
+          {returns.data && <span className="muted">{returns.data.length} request(s)</span>}
+        </div>
+        {returns.isPending && <Loading label="Loading return history" />}
+        {returns.isError && <ErrorState error={returns.error} retry={() => void returns.refetch()} />}
+        {returns.data?.length === 0 && <p className="muted">No return requests for this order.</p>}
+        {returns.data?.map((record) => (
+          <div className="section-card page-stack" key={record.id}>
+            <div className="section-heading">
+              <strong>Return #{record.id}</strong>
+              <span className="status-pill">{record.status}</span>
+            </div>
+            {record.reason && <p className="muted">{record.reason}</p>}
+            <ul className="list-compact">
+              {record.items.map((item) => (
+                <li className="summary-row" key={item.id}>
+                  <span>{item.quantity} × {item.productName} ({item.skuCode})</span>
+                  <span className="muted">{item.restock ? "Restocked" : "Not restocked"}</span>
+                </li>
+              ))}
+            </ul>
+            {record.status === "received" && (
+              <p className="small-copy muted">Goods have been marked received. This is not confirmation of a payment refund.</p>
+            )}
+          </div>
         ))}
-      </ul>
+      </section>
+
       <p className="summary-row summary-total"><span>Total</span><strong>{formatMoney(order.data.totalMinor, order.data.currency)}</strong></p>
       <Link href="/orders" className="button button-quiet">Back to orders</Link>
     </article>

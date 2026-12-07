@@ -134,13 +134,16 @@ export function createApp(db: Kysely<Database>) {
       'IDEMPOTENCY_CONFLICT',
       'INVENTORY_LIMIT_REACHED',
       'PAYMENT_STATE_CONFLICT',
+      'RETURN_STATE_CONFLICT',
+      'RETURN_QUANTITY_EXCEEDED',
+      'RETURN_SELLER_OWNERSHIP',
       'RESERVATION_EXPIRED',
       'INVENTORY_INVARIANT_FAILED',
     ]);
     const statusCode = isInvalidJson
       ? 400
       : domainError
-        ? (conflictCodes.has(domainError.code) ? 409 : ['RESERVATION_NOT_FOUND', 'SELLER_RESOURCE_NOT_FOUND', 'WAREHOUSE_NOT_FOUND', 'PAYMENT_NOT_FOUND', 'ORDER_NOT_FOUND'].includes(domainError.code) ? 404
+        ? (conflictCodes.has(domainError.code) ? 409 : ['RESERVATION_NOT_FOUND', 'SELLER_RESOURCE_NOT_FOUND', 'WAREHOUSE_NOT_FOUND', 'PAYMENT_NOT_FOUND', 'ORDER_NOT_FOUND', 'RETURN_NOT_FOUND'].includes(domainError.code) ? 404
           : domainError.code === 'INVALID_WEBHOOK_SIGNATURE' ? 401
           : domainError.code === 'PAYMENT_WEBHOOK_NOT_CONFIGURED' ? 503
           : 400)

@@ -11,7 +11,7 @@
 | DELETE | /api/v1/cart/items/:skuId | Remove a SKU from the active cart |
 | POST | /api/v1/checkout | Convert an active cart into a pending order and reserve stock |
 | GET | /api/v1/orders | List the authenticated customer's orders with pagination |
-| GET | /api/v1/orders/:orderId | Read an order owned by the authenticated customer |
+| GET | /api/v1/orders/:orderId | Read an order owned by the authenticated customer |\n| POST | /api/v1/orders/:orderId/returns | Request a return for paid/fulfilled order lines |\n| GET | /api/v1/orders/:orderId/returns | List this customer's return requests for an order |
 | POST | /api/v1/orders/:orderId/payment-intents | Create a local sandbox charge intent |
 | POST | /api/v1/payments/:paymentId/sandbox-complete | Simulate a signed sandbox outcome (local only) |
 | POST | /api/v1/webhooks/sandbox-payments | Verify and process a signed raw webhook event |
@@ -76,3 +76,10 @@ BullMQ performs a startup sweep and a repeating sweep every 30 seconds. Each job
 ## Important limitation
 
 This is a deterministic local payment simulator. No real PSP is connected and no real money is charged. A production provider adapter must include provider-specific credential handling, signature verification, retry/reconciliation, monitoring and compensating-refund handling for any provider-confirmed charge received after a reservation has expired. Shipping address capture, shipping rates, taxes, discounts and order fulfilment are not included in this slice.
+
+
+## Return lifecycle
+
+Customers can request a return only against their own paid/fulfilled order. Return quantities are capped by the existing PostgreSQL trigger across all non-rejected requests. Seller review and physical receipt are provided by `docs/11-returns-restock-lifecycle.md`.
+
+Receiving a return may optionally restock into the original fulfilment warehouse. That operation writes an append-only stock movement in the same transaction and is idempotent. The current return workflow does not execute a payment refund: `received` and `refunded` remain distinct states.

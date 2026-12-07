@@ -9,6 +9,11 @@ import {
   updateSellerProduct,
 } from '../../seller/catalog.js';
 import { InvalidRequestError } from '../../inventory/reservations.js';
+import {
+  listSellerReturns,
+  receiveSellerReturn,
+  reviewSellerReturn,
+} from '../../returns/return-service.js';
 
 function positiveId(value: string, label: string): string {
   if (!/^[1-9]\d{0,18}$/.test(value)) {
@@ -19,6 +24,35 @@ function positiveId(value: string, label: string): string {
 
 export function sellerRouter(db: Kysely<Database>): Router {
   const router = Router();
+
+  router.get('/returns', async (_req, res) => {
+    const returns = await listSellerReturns(db, String(res.locals.sellerId));
+    res.status(200).json({ data: returns });
+  });
+
+  router.post('/returns/:returnId/review', async (req, res) => {
+    const returnId = String(req.params.returnId ?? '');
+    positiveId(returnId, 'returnId');
+    const result = await reviewSellerReturn(
+      db,
+      String(res.locals.sellerId),
+      returnId,
+      (req.body as { decision?: unknown } | undefined)?.decision,
+    );
+    res.status(200).json({ data: result.data, replayed: result.replayed });
+  });
+
+  router.post('/returns/:returnId/receive', async (req, res) => {
+    const returnId = String(req.params.returnId ?? '');
+    positiveId(returnId, 'returnId');
+    const result = await receiveSellerReturn(
+      db,
+      String(res.locals.sellerId),
+      returnId,
+      (req.body as { restock?: unknown } | undefined)?.restock,
+    );
+    res.status(200).json({ data: result.data, replayed: result.replayed });
+  });
 
   router.get('/warehouses', async (_req, res) => {
     const warehouses = await db
