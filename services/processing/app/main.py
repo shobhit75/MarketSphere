@@ -1,6 +1,8 @@
+import os
 from datetime import datetime, timezone
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 app = FastAPI(
@@ -10,6 +12,19 @@ app = FastAPI(
         "Bounded processing service for deterministic pricing/feed calculations "
         "and product recommendations. PostgreSQL business records remain owned by Express."
     ),
+)
+
+allowed_origins = [
+    origin.strip()
+    for origin in os.getenv("FRONTEND_ORIGIN", "http://localhost:3000").split(",")
+    if origin.strip()
+]
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=allowed_origins,
+    allow_credentials=True,
+    allow_methods=["GET", "POST"],
+    allow_headers=["*"],
 )
 
 

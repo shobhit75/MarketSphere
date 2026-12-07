@@ -5,7 +5,7 @@ WORKDIR /app
 COPY package.json package-lock.json* ./
 COPY apps/web/package.json ./apps/web/package.json
 COPY packages/contracts/package.json ./packages/contracts/package.json
-RUN npm install --workspace @marketsphere/web --include-workspace-root=false --no-audit --no-fund
+RUN npm install --no-audit --no-fund
 
 COPY apps/web ./apps/web
 COPY packages/contracts ./packages/contracts

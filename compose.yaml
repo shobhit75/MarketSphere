@@ -92,6 +92,7 @@ services:
       dockerfile: services/processing/Dockerfile
     environment:
       APP_ENV: production
+      FRONTEND_ORIGIN: http://localhost:${WEB_PORT:-3000}
     ports:
       - "127.0.0.1:${PROCESSING_PORT:-8000}:8000"
     healthcheck:
