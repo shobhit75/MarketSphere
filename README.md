@@ -1,75 +1,102 @@
 # MarketSphere
 
-A multi-seller marketplace backend. This repository currently contains the commerce database model (Assessment 03) and the first slice of the inventory reservation engine (Assessment 07): sellers, products, SKUs, warehouses, stock ledger, reservations, carts, orders, discounts, payments, returns and commissions.
+Multi-vendor commerce, inventory and order platform for the Orion LMS Project 04 assessment.
 
-## Stack
+## Monorepo layout
 
-PostgreSQL with plain SQL migrations (node-pg-migrate), Kysely for typed queries, Vitest for tests, Node.js 20.12 or later. The wider architecture and the reasons for these choices are in [docs/02-architecture-decisions.md](docs/02-architecture-decisions.md).
-
-## Setup
-
-No shared or production credentials are needed. Run a local PostgreSQL and point `DATABASE_URL` at it.
-
-```bash
-docker run --name marketsphere-db -e POSTGRES_PASSWORD=dev -p 5432:5432 -d postgres:16
-cp .env.example .env          # DATABASE_URL defaults to the container above
-npm install
-npm run migrate:up            # create the schema
-npm run seed                  # optional sample data (needs the psql client)
-npm test                      # applies migrations, then runs all tests
-```
-
-Other commands:
-
-| Command | What it does |
+| Path | Responsibility |
 |---|---|
-| `npm run migrate:up` | Apply pending migrations |
-| `npm run migrate:down` | Undo the most recent migration |
-| `npm run migrate:down:all` | Undo every migration (use on a local database only) |
-| `npm run typecheck` | TypeScript check |
-| `npm test` | Run the test suite against `DATABASE_URL` |
+| apps/web | Next.js customer storefront and seller/admin UI |
+| src/api | Express REST API; authoritative marketplace business boundary |
+| src/database and migrations | Kysely queries/types and SQL-first PostgreSQL schema |
+| src/inventory | Inventory reservation domain logic |
+| src/worker | BullMQ background worker process |
+| services/processing | FastAPI processing service for pricing/feed calculations and recommendations |
+| packages/contracts | Shared TypeScript contracts |
+| compose.yaml | Local multi-service environment |
 
-Tests truncate tables, so point `DATABASE_URL` at a throwaway database, never at data you care about.
+## Architecture decisions
 
-## What is in the database
+- PostgreSQL is the system of record. SQL migrations managed by node-pg-migrate are the schema source of truth; Kysely is the typed query layer.
+- Express owns customers, sellers, catalog, stock, carts, orders, payments, refunds and settlement records.
+- FastAPI is a bounded computation service. It receives validated inputs and returns deterministic pricing/feed calculations or recommendation results. It does not own or write authoritative marketplace records.
+- Redis backs BullMQ jobs and non-authoritative caching.
+- The worker is a separate process from the HTTP API so it can scale and restart independently.
 
-Migrations live in `migrations/` and are the source of truth for the schema.
+See docs/05-service-boundaries.md for service ownership and failure behavior, and docs/02-architecture-decisions.md for existing technology decisions.
 
-| Migration | Contents |
-|---|---|
-| 0001 | customers, sellers |
-| 0002 | products, SKUs (composite foreign keys tie each SKU to its product's seller) |
-| 0003 | warehouses, inventory balances, append-only stock ledger |
-| 0004 | orders, order lines (price and seller snapshot) |
-| 0005 | reservations, ledger links to reservations and orders |
-| 0006 | returns, return lines (trigger stops returning more than was ordered) |
-| 0007 | payments and refunds (idempotency keys, one refund per return) |
-| 0008 | commission rules and the commission ledger |
-| 0009 | carts and cart items (one active cart per customer) |
-| 0010 | discounts and redemptions (trigger enforces usage limits and validity) |
+## Local setup with Docker Compose
 
-Design rationale, the rules each constraint enforces, indexes and transaction boundaries are in [docs/03-database-model.md](docs/03-database-model.md).
+Prerequisites: Docker Engine/Desktop with the Compose plugin.
 
-## Inventory reservation
+    cp .env.example .env
+    docker compose config
+    docker compose up --build
 
-`src/inventory/reservations.ts` provides `reserveStock` and `releaseReservation`.
+Open these local endpoints:
 
-- **No overselling:** one conditional `UPDATE ... WHERE on_hand - reserved >= quantity` takes a row lock and re-checks the latest committed stock. Two buyers cannot both take the last unit. A `CHECK` constraint is the backstop.
-- **Safe retries:** the stock ledger has a unique idempotency key. A repeated request returns the original reservation, and a key reused for a different request is rejected.
-- **Auditable:** every inventory change writes a ledger row in the same transaction; the ledger can never be updated or deleted. Tests confirm ledger totals equal the inventory balance.
+- Storefront: http://localhost:3000
+- Express API readiness: http://localhost:4000/api/v1/health/ready
+- FastAPI health: http://localhost:8000/health/ready
+- FastAPI interactive docs: http://localhost:8000/docs
 
-## Demonstrating it
+Compose starts PostgreSQL and Redis, runs the SQL migrations once, then starts the API, worker, processing service and web app. Database and Redis ports are bound to 127.0.0.1 for local development.
 
-`npm test` runs 44 tests, including: 25 simultaneous buyers for one unit (exactly one succeeds), 40 buyers for 10 units (exactly 10 succeed), the same idempotency key sent six times at once (one reservation), concurrent partial returns that together exceed the order, a single-use discount code redeemed by two customers at once, and the append-only ledger. A captured run is in [docs/evidence/test-run.txt](docs/evidence/test-run.txt); CI also runs it on every pull request, including a migrate-down-and-up round trip.
+Useful commands:
 
-## Documentation
+    docker compose ps
+    docker compose logs -f api worker processing web
+    docker compose logs -f migrate
+    docker compose down
+    docker compose down -v
 
-- [docs/00-foundation.md](docs/00-foundation.md), [docs/01-requirements-register.md](docs/01-requirements-register.md): requirements and how we track what is confirmed
-- [docs/04-assessment-map.md](docs/04-assessment-map.md): the fifteen assessments and where each stands
-- [docs/03-database-model.md](docs/03-database-model.md): database design
-- [docs/migration-review.md](docs/migration-review.md): how migrations are reviewed
-- [docs/10-git-collaboration.md](docs/10-git-collaboration.md): branching, commits, reviews
+The last command deletes local database and Redis volumes. Do not use it when you need to retain local data.
 
-## Contributing
+## Local development without Compose
 
-Work on a short-lived branch, open a pull request, and get a review before merging into `main`. Database changes are always reviewed by a code owner (see `.github/CODEOWNERS`). Never commit credentials; use `.env` (git-ignored) and keep `.env.example` to placeholders.
+Use Node.js 22+ and Python 3.12+. Start PostgreSQL and Redis locally, then set the connection URLs in .env.
+
+    npm install
+
+The Express API and worker load .env through dotenv. The node-pg-migrate CLI reads DATABASE_URL from the process environment, so export it before running migrations.
+
+PowerShell:
+
+    $env:DATABASE_URL = "postgresql://marketsphere:marketsphere_local_dev_only_change_me@localhost:5432/marketsphere"
+    npm run migrate:up
+    npm run dev:api
+
+Bash:
+
+    export DATABASE_URL='postgresql://marketsphere:marketsphere_local_dev_only_change_me@localhost:5432/marketsphere'
+    npm run migrate:up
+    npm run dev:api
+
+In separate terminals:
+
+    npm run dev:web
+    npm run dev:worker
+    cd services/processing
+    python -m venv .venv
+    python -m pip install -r requirements.txt
+    uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+
+The first npm install refreshes package-lock.json for the new workspace packages and dependencies. Commit that generated lockfile before switching CI to npm ci.
+
+## Existing database and inventory work
+
+The migrations directory remains the schema source of truth. The existing inventory reservation implementation and its PostgreSQL concurrency/idempotency tests are retained. Run database tests only against a disposable database:
+
+    npm run typecheck
+    npm test
+
+For Python service tests:
+
+    cd services/processing
+    python -m pytest
+
+## Current scaffold boundary
+
+The API, worker, web app and FastAPI service are runnable foundations with health/readiness endpoints. Marketplace REST resources, payment/shipping providers, pricing/feed algorithms and recommendation logic are added assessment-by-assessment; they are not represented as completed integrations by this scaffold.
+
+Never commit .env, API credentials, real customer data or payment credentials. Use synthetic records and provider sandboxes.
