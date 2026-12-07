@@ -55,7 +55,7 @@ export function createApp(db: Kysely<Database>) {
 
   app.get("/api/v1/health/ready", async (_req, res) => {
     try {
-      await sql\`select 1\`.execute(db);
+      await sql`select 1`.execute(db);
       res.status(200).json({
         status: "ok",
         service: "marketsphere-api",
