@@ -240,8 +240,8 @@ async function recordSaleCommissionAccruals(trx: Transaction<Database>, orderId:
         eb('effective_to', 'is', null),
         eb('effective_to', '>', sql<Date>`current_date`),
       ]))
-      .orderBy('seller_id', 'desc', 'last')
-      .orderBy('category', 'desc', 'last')
+      .orderBy('seller_id', 'desc nulls last')
+      .orderBy('category', 'desc nulls last')
       .orderBy('effective_from', 'desc')
       .orderBy('id', 'desc')
       .executeTakeFirst();
