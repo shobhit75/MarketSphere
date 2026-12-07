@@ -15,7 +15,7 @@ import {
 } from "@/lib/api";
 
 function ClerkRoleLinks() {
-  const { isLoaded, isSignedIn } = useAuth();
+  const { isLoaded, isSignedIn, getToken } = useAuth();
   const [role, setRole] = useState<DemoRole>("customer");
 
   useEffect(() => {
@@ -25,7 +25,8 @@ function ClerkRoleLinks() {
       return () => { cancelled = true; };
     }
 
-    void api.authMe()
+    void getToken()
+      .then((token) => token ? api.authMe(token) : null)
       .then((identity) => {
         if (!cancelled) setRole(identity.role === "seller" ? "seller" : "customer");
       })
@@ -34,7 +35,7 @@ function ClerkRoleLinks() {
       });
 
     return () => { cancelled = true; };
-  }, [isSignedIn]);
+  }, [getToken, isSignedIn]);
 
   if (!isLoaded) return <span className="muted">Loading account…</span>;
 
