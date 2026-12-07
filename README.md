@@ -104,7 +104,7 @@ Seller:
 - `POST /api/v1/seller/returns/:returnId/receive`
 - `GET /api/v1/seller/commissions`
 
-See `docs/06-checkout-flow.md`, `docs/07-seller-catalog-stock-api.md`, `docs/09-reservation-expiry-worker.md` and `docs/10-sandbox-payment-lifecycle.md` and `docs/11-returns-restock-lifecycle.md` and `docs/12-seller-commission-statement.md` and `docs/13-pricing-feed-engine.md` and `docs/14-recommendation-engine.md` and `docs/15-express-processing-integration.md` for contracts and invariants.
+See `docs/06-checkout-flow.md`, `docs/07-seller-catalog-stock-api.md`, `docs/09-reservation-expiry-worker.md` and `docs/10-sandbox-payment-lifecycle.md` and `docs/11-returns-restock-lifecycle.md` and `docs/12-seller-commission-statement.md` and `docs/13-pricing-feed-engine.md` and `docs/14-recommendation-engine.md` and `docs/15-express-processing-integration.md` and `docs/16-authentication-rbac.md` for contracts and invariants.
 
 ## Validation
 
