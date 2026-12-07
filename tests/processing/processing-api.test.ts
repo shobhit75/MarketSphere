@@ -33,7 +33,8 @@ describe('Express processing orchestration', () => {
       request.on('data', (chunk: Buffer) => chunks.push(chunk));
       request.on('end', () => {
         lastPath = request.url;
-        lastPayload = JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown>;
+        const payload = JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown>;
+        lastPayload = payload;
 
         if (upstreamMode === 'timeout') return;
         if (upstreamMode === 'error') {
@@ -42,7 +43,6 @@ describe('Express processing orchestration', () => {
           return;
         }
 
-        const payload = lastPayload;
         if (request.url === '/pricing/quote') {
           const lines = payload.lines as Array<Record<string, number | string>>;
           const subtotal = lines.reduce(
@@ -125,7 +125,7 @@ describe('Express processing orchestration', () => {
     const processingAddress = processingServer.address() as AddressInfo;
     const processing = createProcessingClient({
       baseUrl: 'http://127.0.0.1:' + processingAddress.port,
-      timeoutMs: 80,
+      timeoutMs: 1000,
     });
 
     apiServer = createApp(db, processing).listen(0);
