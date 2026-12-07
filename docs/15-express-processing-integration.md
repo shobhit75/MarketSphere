@@ -43,4 +43,4 @@ These preference signals are supplied with the request; Express does not yet ret
 
 ## What remains
 
-Production JWT/session authentication and RBAC, persistent customer preference/event history, real popularity features, feed/recommendation UI integration, analytics-based ranking evaluation, quote tax/shipping/promotion rules and a price-lock lifecycle remain follow-on work. The quote endpoint does not replace checkout validation.
+Production JWT/session authentication and RBAC, persistent customer preference/event history, real popularity features, analytics-based ranking evaluation, quote tax/shipping/promotion rules and a price-lock lifecycle remain follow-on work. The Next.js storefront consumes the featured feed and request-based category recommendations, while checkout shows the read-only quote. The quote endpoint does not replace checkout validation.
