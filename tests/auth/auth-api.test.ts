@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { generateKeyPairSync, sign } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
@@ -7,6 +7,15 @@ import { createDb } from '../../src/database/connection.js';
 import { createApp } from '../../src/api/app.js';
 import { databaseUrl } from '../env.js';
 import { newPool, resetDatabase, seedBasics } from '../helpers.js';
+
+const { clerkUserMock } = vi.hoisted(() => ({ clerkUserMock: vi.fn() }));
+vi.mock('@clerk/backend', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@clerk/backend')>();
+  return {
+    ...actual,
+    createClerkClient: vi.fn(() => ({ users: { getUser: clerkUserMock } })),
+  };
+});
 
 const issuer = 'https://marketsphere-test.clerk.accounts.dev';
 const authorizedParty = 'http://localhost:3000';
@@ -188,40 +197,19 @@ describe('Clerk session authentication and RBAC', () => {
 
 
   it('provisions one customer from a verified primary Clerk email and is idempotent', async () => {
-    const originalFetch = globalThis.fetch;
     const clerkUserId = 'user_6RfWKJREkjKbHZy0Wqa5qrHeAnb';
     const email = 'verified.buyer@example.com';
-
-    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-      const requestUrl = input instanceof Request ? input.url : String(input);
-      if (requestUrl.startsWith('https://api.clerk.com/v1/users/' + clerkUserId)) {
-        return new Response(JSON.stringify({
-          id: clerkUserId,
-          object: 'user',
-          first_name: 'Verified',
-          last_name: 'Buyer',
-          primary_email_address_id: 'idn_primary',
-          email_addresses: [{
-            id: 'idn_primary',
-            object: 'email_address',
-            email_address: email,
-            verification: { status: 'verified', strategy: 'email_code' },
-          }],
-          phone_numbers: [],
-          web3_wallets: [],
-          external_accounts: [],
-          public_metadata: {},
-          private_metadata: {},
-          unsafe_metadata: {},
-          created_at: Date.now(),
-          updated_at: Date.now(),
-        }), {
-          status: 200,
-          headers: { 'content-type': 'application/json' },
-        });
-      }
-      return originalFetch(input, init);
-    }) as typeof fetch;
+    clerkUserMock.mockResolvedValue({
+      id: clerkUserId,
+      firstName: 'Verified',
+      lastName: 'Buyer',
+      primaryEmailAddressId: 'idn_primary',
+      emailAddresses: [{
+        id: 'idn_primary',
+        emailAddress: email,
+        verification: { status: 'verified', strategy: 'email_code' },
+      }],
+    });
 
     try {
       const bearer = token(clerkUserId, { role: 'platform_admin', customerId: '999' });
@@ -258,7 +246,7 @@ describe('Clerk session authentication and RBAC', () => {
       expect(identities.rows[0].role).toBe('customer');
       expect(identities.rows[0].customer_id).toBe(customers.rows[0].id);
     } finally {
-      globalThis.fetch = originalFetch;
+      clerkUserMock.mockReset();
     }
   });
 
