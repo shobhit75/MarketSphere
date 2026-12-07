@@ -8,15 +8,15 @@ This file tracks implementation evidence against the fifteen mandatory exercises
 | 02 | Commerce backend APIs | Public catalog, customer cart/checkout/order reads, seller-owned product/SKU APIs, stock receipts, sandbox payment and customer returns/seller restock and sandbox refund endpoints; promotions, production PSP refunds, reviews and payout settlement execution remain |
 | 03 | Commerce database model | Core migrations plus checkout-cart binding, payment webhook/charge uniqueness and commission/refund ledger schema; SQL-first schema and constraints documented |
 | 04 | Marketplace security | Seller ownership is enforced in data access; customer/seller identity adapters are development-only; production authentication, RBAC, upload security and rate limits remain |
-| 05 | Python pricing/feed engine | FastAPI scaffold only; deterministic algorithms and feed endpoints remain |
-| 06 | Recommendation service | FastAPI scaffold only; recommendation endpoints and fallback remain |
+| 05 | Python pricing/feed engine | FastAPI pricing quote and weighted feed ranking endpoints with integer arithmetic, deterministic ordering and validation tests; Express integration and live catalog retrieval remain |
+| 06 | Recommendation service | Not implemented; personalized candidate generation, user signals and fallback remain |
 | 07 | Inventory reservation engine | Atomic reserve/commit/release/expiry, transactional checkout and payment commit, append-only movements and concurrency/idempotency tests |
 | 08 | Third-party integrations | Local HMAC-signed charge/refund simulator, webhook deduplication and commission accrual/reversal ledger implemented; real payment/shipping/email/object-storage provider integrations remain |
 | 09 | Docker marketplace environment | Compose stack for web, API, processing, worker, PostgreSQL and Redis with health checks |
 | 10 | Git collaboration and reviews | Branch/PR workflow and review templates present; branch protection evidence remains |
 | 11 | Marketplace CI/CD | CI for backend/web type checks, database, Python and Compose build/smoke validation; deployment/promotion/rollback remain |
 | 12 | Commerce test suite | Database constraints, inventory/checkout concurrency, seller receipts, reservation expiry, payment event replay/stock commit, return quantity/restock, sandbox refund and commission reversal tests |
-| 13 | API documentation | Checkout, seller catalog/stock, storefront, expiry-worker and sandbox-payment notes; generated OpenAPI and Postman collection remain |
+| 13 | API documentation | Checkout, seller catalog/stock, storefront, expiry-worker, sandbox payment/refund, seller commission and Python pricing/feed notes; generated OpenAPI and Postman collection remain |
 | 14 | Marketplace deployment | Not implemented |
 | 15 | Incident simulation | Not implemented |
 
@@ -60,3 +60,12 @@ The payment flow is a deterministic local simulator; no external PSP is connecte
 - Seller-only GET /api/v1/seller/commissions returns append-only commission accrual and reversal rows for the authenticated seller identity.
 - Balances are grouped by currency to avoid adding incompatible minor units.
 - The seller UI labels the view as a commission ledger, not a payout statement; no settlement or bank transfer is recorded.
+
+
+## Python pricing/feed evidence
+
+- POST /pricing/quote calculates line subtotal, per-line rounded discount, shipping and total using integer minor currency units; the canonical input produces a deterministic quote ID.
+- POST /feed/rank applies a versioned fixed-weight ranking (relevance 50%, popularity 20%, availability 20%, freshness 10%) and stable tie-break ordering.
+- The processing service receives candidate values from its caller and does not fetch or mutate PostgreSQL records. Express remains the source of truth.
+- Request bounds, duplicate IDs/SKUs, invalid currency, integer overflow, category filtering, out-of-stock filtering and ranking determinism are covered by tests.
+- Personalized recommendations and Express-to-processing orchestration remain separate work.

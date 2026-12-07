@@ -1,9 +1,12 @@
 import os
 from datetime import datetime, timezone
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
+
+from .feed import FeedRankInput, FeedRankResult, rank_feed
+from .pricing import PriceQuoteInput, PriceQuoteResult, calculate_quote
 
 app = FastAPI(
     title="MarketSphere Processing Service",
@@ -51,3 +54,16 @@ async def live() -> HealthResponse:
 async def ready() -> HealthResponse:
     # This service is stateless at scaffold stage; readiness has no database dependency.
     return health_payload()
+
+
+@app.post("/pricing/quote", response_model=PriceQuoteResult, tags=["pricing"])
+async def price_quote(request: PriceQuoteInput) -> PriceQuoteResult:
+    try:
+        return calculate_quote(request)
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+
+
+@app.post("/feed/rank", response_model=FeedRankResult, tags=["feed"])
+async def rank_product_feed(request: FeedRankInput) -> FeedRankResult:
+    return rank_feed(request)
